@@ -1,15 +1,28 @@
-import { fetchNewsData, fetchStorylines } from './api.js?v=52';
-import { refreshAllRenderedCards, renderArticles, renderStorylinesGrid } from './feed.js?v=52';
-import { initHistoryView, renderWatchHistoryView } from './history.js?v=52';
-import { initPlayer, playEpisodeByParam } from './player.js?v=52';
-import { initNamePromptModal, registerProfileHooks, updateFanDashboard } from './profile.js?v=52';
+import { fetchNewsData, fetchStorylines } from './api.js?v=53';
+import { refreshAllRenderedCards, renderArticles, renderStorylinesGrid } from './feed.js?v=53';
+import { initHistoryView, renderWatchHistoryView } from './history.js?v=53';
+import { initPlayer, playEpisodeByParam } from './player.js?v=53';
+import { initNamePromptModal, registerProfileHooks, updateFanDashboard } from './profile.js?v=53';
 import {
+    getArticleByEpNumber,
     getCompletedWatchedList,
+    getContinueWatchingEpisodes,
+    getEffectiveDurationInfo,
     initializeIpCache,
+    isEpisodeSaved,
     registerMasterArticles,
-    registerMasterStorylines
-} from './storage.js?v=52';
-import { parseDurationSeconds } from './utils.js?v=52';
+    registerMasterStorylines,
+    removeWatchHistoryItem,
+    toggleSaveEpisode
+} from './storage.js?v=53';
+import {
+    attachImageFallbackHandler,
+    EPISODE_FALLBACK_THUMB,
+    escapeHTML,
+    formatTimestampShort,
+    parseDurationSeconds,
+    showCustomToast
+} from './utils.js?v=53';
 
 // Setup current year in footer
 const yearEl = document.getElementById('year');
@@ -122,9 +135,24 @@ async function init() {
 
         // Initialize sidebar fan stats and sync profile to the Global Leaderboard
         updateFanDashboard();
+        initStorylinePlaylistControls();
 
-        // Handle deep link (?ep=2442&t=120) if present in URL
+        // Handle deep link (?ep=2442&t=120) or storyline arc (?arc=... or #storyline-...) if present in URL
         const urlParams = new URLSearchParams(window.location.search);
+        const deepArc = urlParams.get('arc') || (window.location.hash.startsWith('#storyline-') ? decodeURIComponent(window.location.hash.replace('#storyline-', '')) : null);
+        if (deepArc && allStorylines) {
+            const foundArc = allStorylines.find((a) => a.id === deepArc);
+            if (foundArc) {
+                activeStorylineArc = foundArc;
+                currentCategory = 'storylines';
+                sessionStorage.setItem('currentCategory', 'storylines');
+                document.querySelectorAll('.filters .chip').forEach((c) => {
+                    c.classList.toggle('active', c.getAttribute('data-category') === 'storylines');
+                });
+                renderPage(false);
+            }
+        }
+
         const deepEp = urlParams.get('ep');
         const deepTs = parseInt(urlParams.get('t') || '0', 10) || 0;
         const openedFromDeepLink = deepEp ? playEpisodeByParam(deepEp, deepTs) : false;
@@ -224,40 +252,191 @@ function getArcArticlesChronological(arc) {
         .sort((a, b) => a.epNumber - b.epNumber);
 }
 
-function updateStorylineBanner() {
-    const bar = document.getElementById('storyline-active-bar');
-    if (!bar) return;
-    if (!activeStorylineArc) {
-        bar.style.display = 'none';
+function renderStorylinePlaylistView(arc) {
+    const playlistView = document.getElementById('storyline-playlist-view');
+    const newsContainer = document.getElementById('news-container');
+    const paginationSection = document.getElementById('pagination-section');
+    const continueStrip = document.getElementById('continue-watching-strip');
+    if (!playlistView) return;
+
+    if (!arc) {
+        playlistView.style.display = 'none';
+        if (newsContainer) newsContainer.style.display = 'grid';
         return;
     }
-    const arcEps = getArcArticlesChronological(activeStorylineArc);
-    const titleEl = document.getElementById('storyline-active-title');
-    const subEl = document.getElementById('storyline-active-sub');
-    const playBtn = document.getElementById('storyline-play-all-btn');
 
-    if (titleEl) titleEl.textContent = activeStorylineArc.title || 'Storyline Arc';
-    if (subEl) {
-        const countLabel = arcEps.length === 1 ? '1 episode' : `${arcEps.length} episodes`;
-        subEl.textContent = `EP ${activeStorylineArc.startEp} – EP ${activeStorylineArc.endEp} • ${countLabel}`;
+    if (continueStrip) continueStrip.style.display = 'none';
+    if (newsContainer) newsContainer.style.display = 'none';
+    if (paginationSection) paginationSection.style.display = 'none';
+    playlistView.style.display = 'grid';
+
+    const arcEps = getArcArticlesChronological(arc);
+    const coverEpObj = getArticleByEpNumber(arc.coverEp) || getArticleByEpNumber(arc.startEp);
+    const coverImg = coverEpObj ? coverEpObj.image : EPISODE_FALLBACK_THUMB;
+
+    // Cover Image & Episode Badge
+    const coverEl = document.getElementById('yt-pl-cover-img');
+    if (coverEl) coverEl.src = coverImg;
+    const badgeEl = document.getElementById('yt-pl-episodes-badge');
+    if (badgeEl) badgeEl.textContent = `${arcEps.length} EPISODES`;
+
+    // Title & Stats
+    const titleEl = document.getElementById('yt-pl-title');
+    if (titleEl) titleEl.textContent = arc.title || 'Storyline Arc';
+    const countEl = document.getElementById('yt-pl-count');
+    if (countEl) countEl.textContent = `${arcEps.length} ${arcEps.length === 1 ? 'episode' : 'episodes'}`;
+    const rangeEl = document.getElementById('yt-pl-range');
+    if (rangeEl) rangeEl.textContent = `EP ${arc.startEp} – EP ${arc.endEp}`;
+    const catEl = document.getElementById('yt-pl-category');
+    if (catEl) catEl.textContent = arc.category || 'Classic Era';
+
+    // Rating Badge
+    const ratingBadge = document.getElementById('yt-pl-rating-badge');
+    const ratingVal = document.getElementById('yt-pl-rating-val');
+    if (ratingBadge && ratingVal) {
+        if (arc.rating) {
+            ratingVal.textContent = arc.rating;
+            ratingBadge.style.display = 'inline-flex';
+        } else {
+            ratingBadge.style.display = 'none';
+        }
     }
-    if (playBtn) {
-        playBtn.disabled = arcEps.length === 0;
+
+    // Description (Synopsis)
+    const descContainer = document.getElementById('yt-pl-desc-container');
+    const descText = document.getElementById('yt-pl-description');
+    const descToggle = document.getElementById('yt-pl-desc-toggle');
+    if (descContainer && descText) {
+        if (arc.description && arc.description.trim()) {
+            descContainer.style.display = 'block';
+            const fullDesc = arc.description.trim();
+            const isLong = fullDesc.length > 170;
+            if (isLong) {
+                descText.textContent = fullDesc.slice(0, 160) + '...';
+                if (descToggle) {
+                    descToggle.style.display = 'block';
+                    descToggle.textContent = 'Show more';
+                    descToggle.dataset.expanded = 'false';
+                    descToggle.onclick = () => {
+                        const expanded = descToggle.dataset.expanded === 'true';
+                        if (expanded) {
+                            descText.textContent = fullDesc.slice(0, 160) + '...';
+                            descToggle.textContent = 'Show more';
+                            descToggle.dataset.expanded = 'false';
+                        } else {
+                            descText.textContent = fullDesc;
+                            descToggle.textContent = 'Show less';
+                            descToggle.dataset.expanded = 'true';
+                        }
+                    };
+                }
+            } else {
+                descText.textContent = fullDesc;
+                if (descToggle) descToggle.style.display = 'none';
+            }
+        } else {
+            descContainer.style.display = 'none';
+        }
     }
-    bar.style.display = 'flex';
+
+    // Community Highlights
+    const hlBox = document.getElementById('yt-pl-highlights-box');
+    const hlList = document.getElementById('yt-pl-highlights-list');
+    if (hlBox && hlList) {
+        if (arc.csvHighlight && arc.csvHighlight.trim()) {
+            hlBox.style.display = 'block';
+            hlList.textContent = arc.csvHighlight.trim();
+        } else {
+            hlBox.style.display = 'none';
+        }
+    }
+
+    // Episodes List Header
+    const listCount = document.getElementById('yt-pl-list-count');
+    if (listCount) {
+        listCount.textContent = `${arcEps.length} ${arcEps.length === 1 ? 'EPISODE' : 'EPISODES'} IN THIS STORYLINE`;
+    }
+
+    // Render Episodes Rows
+    const itemsContainer = document.getElementById('yt-playlist-items');
+    if (itemsContainer) {
+        itemsContainer.innerHTML = '';
+        if (arcEps.length === 0) {
+            itemsContainer.innerHTML = '<div style="padding: 2rem; text-align: center; color: var(--text-secondary);">No episodes found for this storyline.</div>';
+            return;
+        }
+
+        const fragment = document.createDocumentFragment();
+        arcEps.forEach((ep, idx) => {
+            const row = document.createElement('div');
+            row.className = 'yt-pl-item';
+            row.dataset.epId = ep.id;
+            row.dataset.index = idx;
+
+            const thumb = ep.image || EPISODE_FALLBACK_THUMB;
+            const dur = ep.durationText || '21:45';
+            const isSaved = isEpisodeSaved(ep.id);
+            const dateStr = ep.date || '';
+
+            row.innerHTML = `
+                <span class="yt-pl-item__index">${idx + 1}</span>
+                <div class="yt-pl-item__thumb-wrap">
+                    <img src="${escapeHTML(thumb)}" alt="${escapeHTML(ep.title)}" loading="lazy" class="yt-pl-item__thumb">
+                    <span class="yt-pl-item__duration">${escapeHTML(dur)}</span>
+                </div>
+                <div class="yt-pl-item__info">
+                    <h3 class="yt-pl-item__title">${escapeHTML(ep.title)}</h3>
+                    <span class="yt-pl-item__meta">Episode ${ep.epNumber}${dateStr ? ` • ${escapeHTML(dateStr)}` : ''}</span>
+                </div>
+                <div class="yt-pl-item__actions">
+                    <button type="button" class="yt-pl-action-icon-btn yt-pl-save-btn" data-save-ep-id="${escapeHTML(ep.id)}" title="${isSaved ? 'Remove from Saved' : 'Save to Watch Later'}" aria-label="Save to Watch Later">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="${isSaved ? '#f59e0b' : 'none'}" stroke="${isSaved ? '#f59e0b' : 'currentColor'}" stroke-width="2"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
+                    </button>
+                </div>
+            `;
+
+            row.addEventListener('click', (ev) => {
+                if (ev.target.closest('.yt-pl-save-btn')) return;
+                window.playStorylineArc(arc.id, idx);
+            });
+
+            const saveBtn = row.querySelector('.yt-pl-save-btn');
+            if (saveBtn) {
+                saveBtn.addEventListener('click', (ev) => {
+                    ev.stopPropagation();
+                    toggleSaveEpisode(ep.id);
+                    const nowSaved = isEpisodeSaved(ep.id);
+                    saveBtn.title = nowSaved ? 'Remove from Saved' : 'Save to Watch Later';
+                    const svg = saveBtn.querySelector('svg');
+                    if (svg) {
+                        svg.setAttribute('fill', nowSaved ? '#f59e0b' : 'none');
+                        svg.setAttribute('stroke', nowSaved ? '#f59e0b' : 'currentColor');
+                    }
+                });
+            }
+
+            fragment.appendChild(row);
+        });
+
+        itemsContainer.appendChild(fragment);
+    }
 }
 
-window.playStorylineArc = function(arcId) {
+window.playStorylineArc = function(arcId, startIndex = 0, shuffle = false) {
     const arc = (window.allStorylinesMap && window.allStorylinesMap[arcId]) || allStorylines.find((a) => a.id === arcId);
     if (!arc) return;
-    const arcEps = getArcArticlesChronological(arc);
+    let arcEps = getArcArticlesChronological(arc);
     if (arcEps.length === 0) return;
+    if (shuffle) {
+        arcEps = shuffleArray([...arcEps]);
+        startIndex = 0;
+    }
     window.playQueue?.({
         id: arc.id,
         sourceType: 'storyline',
         title: arc.title || 'Storyline Arc',
         episodeIds: arcEps.map((e) => e.id),
-        startIndex: 0,
+        startIndex: startIndex,
         returnView: 'episodes-view'
     });
 };
@@ -276,8 +455,15 @@ function renderPage(append = false) {
         }
     }
 
-    if (currentCategory === 'storylines' && !activeStorylineArc) {
-        updateStorylineBanner();
+    // Dedicated YouTube Playlist View when an arc is active
+    if (activeStorylineArc) {
+        renderStorylinePlaylistView(activeStorylineArc);
+        return;
+    } else {
+        renderStorylinePlaylistView(null);
+    }
+
+    if (currentCategory === 'storylines') {
         let sortedStorylines = [...allStorylines];
 
         if (currentSort === 'random') {
@@ -309,7 +495,6 @@ function renderPage(append = false) {
         return;
     }
 
-    updateStorylineBanner();
     const filteredArticles = getFilteredAndRankedArticles();
 
     const startIndex = (currentPage - 1) * ITEMS_PER_PAGE;
@@ -325,7 +510,7 @@ function renderPage(append = false) {
     }
 }
 
-// Storyline Selection Listener & Banner Controls
+// Storyline Selection Listener & Playlist Controls
 window.addEventListener('selectStorylineArc', (e) => {
     activeStorylineArc = e.detail;
     currentPage = 1;
@@ -333,23 +518,72 @@ window.addEventListener('selectStorylineArc', (e) => {
     renderPage(false);
 });
 
-document.getElementById('storyline-play-all-btn')?.addEventListener('click', () => {
-    if (activeStorylineArc) {
-        window.playStorylineArc?.(activeStorylineArc.id);
+window.addEventListener('hashchange', () => {
+    if (window.location.hash.startsWith('#storyline-')) {
+        const arcId = decodeURIComponent(window.location.hash.replace('#storyline-', ''));
+        const found = allStorylines.find((a) => a.id === arcId);
+        if (found) {
+            activeStorylineArc = found;
+            currentCategory = 'storylines';
+            renderPage(false);
+        }
     }
 });
 
-document.getElementById('storyline-back-btn')?.addEventListener('click', () => {
-    activeStorylineArc = null;
-    currentCategory = 'storylines';
-    sessionStorage.setItem('currentCategory', 'storylines');
-    document.querySelectorAll('.filters .chip').forEach((c) => {
-        c.classList.toggle('active', c.getAttribute('data-category') === 'storylines');
+function initStorylinePlaylistControls() {
+    document.getElementById('yt-pl-play-all-btn')?.addEventListener('click', () => {
+        if (activeStorylineArc) {
+            window.playStorylineArc?.(activeStorylineArc.id, 0);
+        }
     });
-    currentPage = 1;
-    stateVersion++;
-    renderPage(false);
-});
+
+    document.getElementById('yt-pl-cover-play-btn')?.addEventListener('click', () => {
+        if (activeStorylineArc) {
+            window.playStorylineArc?.(activeStorylineArc.id, 0);
+        }
+    });
+
+    document.getElementById('yt-pl-shuffle-btn')?.addEventListener('click', () => {
+        if (activeStorylineArc) {
+            window.playStorylineArc?.(activeStorylineArc.id, 0, true);
+        }
+    });
+
+    document.getElementById('yt-pl-share-btn')?.addEventListener('click', () => {
+        if (!activeStorylineArc) return;
+        const shareUrl = new URL(window.location.origin + window.location.pathname);
+        shareUrl.searchParams.set('arc', activeStorylineArc.id);
+        const fullUrl = shareUrl.toString();
+
+        const title = `${activeStorylineArc.title} - TMKOC Storyline Playlist`;
+        const text = `Watch ${activeStorylineArc.title} (${activeStorylineArc.totalEpisodes} episodes) on Daily Dose of TMKOC!`;
+
+        if (navigator.share && /mobile|android|iphone|ipad/i.test(navigator.userAgent)) {
+            navigator.share({ title, text, url: fullUrl }).catch(() => {});
+        } else {
+            navigator.clipboard.writeText(fullUrl).then(() => {
+                showCustomToast('Storyline playlist link copied to clipboard!', 'success');
+            }).catch(() => {
+                prompt('Copy storyline playlist link:', fullUrl);
+            });
+        }
+    });
+
+    document.getElementById('yt-pl-back-btn')?.addEventListener('click', () => {
+        activeStorylineArc = null;
+        currentCategory = 'storylines';
+        sessionStorage.setItem('currentCategory', 'storylines');
+        const url = new URL(window.location.href);
+        url.searchParams.delete('arc');
+        window.history.replaceState({}, '', url.pathname + (url.search ? url.search : ''));
+        document.querySelectorAll('.filters .chip').forEach((c) => {
+            c.classList.toggle('active', c.getAttribute('data-category') === 'storylines');
+        });
+        currentPage = 1;
+        stateVersion++;
+        renderPage(false);
+    });
+}
 
 function switchTopView(targetId, activeNavBtn = null) {
     if (window.closeCleanPlayer) window.closeCleanPlayer({ skipScrollRestore: true });

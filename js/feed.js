@@ -1,7 +1,7 @@
 /**
  * Episodes and Storylines grid rendering and card availability badge updates.
  */
-import { attachImageFallbackHandler, EPISODE_FALLBACK_THUMB, escapeHTML, parseDurationSeconds } from './utils.js?v=52';
+import { attachImageFallbackHandler, EPISODE_FALLBACK_THUMB, escapeHTML, parseDurationSeconds } from './utils.js?v=53';
 import {
     getArticleByEpNumber,
     getArticleById,
@@ -12,7 +12,7 @@ import {
     getTimestamps,
     isEpisodeSaved,
     toggleSaveEpisode
-} from './storage.js?v=52';
+} from './storage.js?v=53';
 
 let feedHooks = {
     onCardObserve: null,
@@ -151,14 +151,17 @@ function ensureContainerListeners(container) {
             return;
         }
 
-        const epTrigger = e.target.closest('a[data-play-ep-id]');
+        const epTrigger = e.target.closest('a[data-play-ep-id], .card[data-id]');
         if (epTrigger) {
-            if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) {
+            if (epTrigger.tagName === 'A' && (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0)) {
                 return;
             }
-            e.preventDefault();
-            window.playEpisode?.(epTrigger.dataset.playEpId);
-            return;
+            const epId = epTrigger.dataset.playEpId || epTrigger.dataset.id;
+            if (epId) {
+                e.preventDefault();
+                window.playEpisode?.(epId);
+                return;
+            }
         }
 
         const arcPlayTrigger = e.target.closest('[data-arc-play-id]');
@@ -298,7 +301,6 @@ export function renderStorylinesGrid(storylines, containerId) {
                 <h2 class="card-title" style="margin-top: 4px;">
                     <a href="#storyline-${encodeURIComponent(arc.id)}" data-arc-id="${escapeHTML(arc.id)}">${escapeHTML(arc.title)}</a>
                 </h2>
-                ${arc.description ? `<p style="font-size: 12px; opacity: 0.75; margin-top: 6px; line-height: 1.4; color: var(--text-primary);">${escapeHTML(arc.description)}</p>` : ''}
                 <div class="storyline-card__actions">
                     <button type="button" class="storyline-play-all-btn" data-arc-play-id="${escapeHTML(arc.id)}" title="Play all episodes in sequence">
                         <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>

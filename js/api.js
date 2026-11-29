@@ -1,7 +1,7 @@
 /**
  * API module for fetching TMKOC dataset and transforming into DailyDose article objects.
  */
-import { EPISODE_FALLBACK_THUMB } from './utils.js?v=52';
+import { EPISODE_FALLBACK_THUMB } from './utils.js?v=53';
 
 function getCategoryForEp(epNum) {
     if (epNum <= 500) return 'Classic';

@@ -1,8 +1,8 @@
 /**
  * Client-side persistence, watch progress tracking, geo/availability cache, and master catalog state.
  */
-import { fetchKnownDeadLinks } from './supabase.js?v=52';
-import { formatTimestampShort, parseDurationSeconds } from './utils.js?v=52';
+import { fetchKnownDeadLinks } from './supabase.js?v=53';
+import { formatTimestampShort, parseDurationSeconds } from './utils.js?v=53';
 
 export const STORAGE_COUNTRY = 'tmkoc_user_country';
 
@@ -20,10 +20,12 @@ export const STORAGE_BIO = 'tmkoc_user_bio';
 export const STORAGE_FAVORITE_TAG = 'tmkoc_favorite_tag';
 export const STORAGE_SAVED_EPISODES = 'tmkoc_saved_episodes';
 export const STORAGE_PLAYLISTS = 'tmkoc_playlists';
+export const STORAGE_MOMENTS = 'tmkoc_moments';
 const MAX_WATCH_HISTORY = 250;
 const MAX_SAVED_EPISODES = 500;
 const MAX_PLAYLISTS = 50;
 const MAX_PLAYLIST_ITEMS = 250;
+const MAX_MOMENTS = 300;
 
 const allArticlesMap = {};
 const masterEpNumberMap = {};
@@ -706,6 +708,107 @@ export function moveEpisodeInPlaylist(playlistId, episodeId, direction) {
     writePlaylistsRaw(list);
     notifyPlaylistsUpdated();
     return true;
+}
+
+export function notifyMomentsUpdated() {
+    try {
+        window.dispatchEvent(new CustomEvent('tmkoc:moments-updated'));
+    } catch (e) {}
+    notifyLibraryUpdated();
+}
+
+function readMomentsRaw() {
+    try {
+        const raw = JSON.parse(localStorage.getItem(STORAGE_MOMENTS) || '[]');
+        return Array.isArray(raw) ? raw : [];
+    } catch (e) {
+        return [];
+    }
+}
+
+function writeMomentsRaw(entries) {
+    try {
+        localStorage.setItem(STORAGE_MOMENTS, JSON.stringify(entries.slice(0, MAX_MOMENTS)));
+    } catch (e) {}
+}
+
+function enrichMomentEntry(raw) {
+    if (!raw || typeof raw !== 'object' || !raw.id) return null;
+    const { canonicalId, article, epNumber } = resolveCanonicalEpisode(raw.episodeId || raw.epNumber);
+    if (!canonicalId || !article) return null;
+    const seconds = Math.max(0, Math.floor(Number(raw.seconds) || 0));
+    return {
+        id: String(raw.id),
+        episodeId: canonicalId,
+        epNumber,
+        seconds,
+        timeLabel: formatTimestampShort(seconds),
+        note: String(raw.note || '').trim(),
+        createdAt: raw.createdAt || new Date().toISOString(),
+        article
+    };
+}
+
+/**
+ * Return all bookmarked timestamp Moments ordered newest first.
+ */
+export function getSavedMoments() {
+    return readMomentsRaw().map(enrichMomentEntry).filter(Boolean);
+}
+
+/**
+ * Return bookmarked Moments belonging to a specific episode.
+ */
+export function getMomentsForEpisode(episodeId) {
+    const { canonicalId } = resolveCanonicalEpisode(episodeId);
+    if (!canonicalId) return [];
+    return getSavedMoments().filter((m) => m.episodeId === canonicalId);
+}
+
+/**
+ * Save a timestamp Moment highlight for an episode with optional fan note.
+ */
+export function saveMoment(episodeId, seconds, note = '') {
+    const { canonicalId, article, epNumber } = resolveCanonicalEpisode(episodeId);
+    if (!canonicalId || !article) return null;
+
+    const cleanSecs = Math.max(0, Math.floor(Number(seconds) || 0));
+    const cleanNote = String(note || '').trim().slice(0, 120);
+    const list = readMomentsRaw();
+    const entry = {
+        id: `mom_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        episodeId: canonicalId,
+        epNumber,
+        seconds: cleanSecs,
+        note: cleanNote,
+        createdAt: new Date().toISOString()
+    };
+    list.unshift(entry);
+    writeMomentsRaw(list);
+    notifyMomentsUpdated();
+    return enrichMomentEntry(entry);
+}
+
+/**
+ * Remove a saved Moment highlight by its ID.
+ */
+export function deleteMoment(momentId) {
+    if (!momentId) return false;
+    const list = readMomentsRaw();
+    const next = list.filter((m) => m && String(m.id) !== String(momentId));
+    if (next.length === list.length) return false;
+    writeMomentsRaw(next);
+    notifyMomentsUpdated();
+    return true;
+}
+
+/**
+ * Return top in-progress paused episodes from Watch History for the Home Continue Watching shelf.
+ */
+export function getContinueWatchingEpisodes(limit = 6) {
+    return getWatchHistory()
+        .filter((entry) => !entry.completed && !entry.isShortCompleted && entry.durationSecs >= 10)
+        .slice(0, Math.max(1, limit));
 }
 
 export function getCurrentCommentHandle() {

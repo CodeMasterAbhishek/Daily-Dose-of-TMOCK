@@ -1,7 +1,7 @@
 /**
  * Watch view player, YouTube IFrame API lifecycle, background geo-probe pool, watch-time tracker, and recommendations.
  */
-import { reportDeadLinkToCloud } from './supabase.js?v=52';
+import { reportDeadLinkToCloud } from './supabase.js?v=53';
 import {
     clearCommentError,
     collapseCommentComposer,
@@ -11,12 +11,12 @@ import {
     updateCommentInsertTimestampLabel,
     updateCommentSubmitButtonState,
     updateComposerIdentity
-} from './comments.js?v=52';
-import { registerFeedHooks, refreshAllSavedButtons, updateCardElementStatus } from './feed.js?v=52';
-import { openSaveToPlaylistModal } from './playlists-ui.js?v=52';
-import { registerProfileWatchChecker, selectAndPersistAvatar, syncCurrentUserStats, updateFanDashboard } from './profile.js?v=52';
-import { initReactions, loadEpisodeReactions } from './reactions.js?v=52';
-import { initShare, resetShareModalState, updateShareTimestampLabel } from './share.js?v=52';
+} from './comments.js?v=53';
+import { registerFeedHooks, refreshAllSavedButtons, updateCardElementStatus } from './feed.js?v=53';
+import { openSaveToPlaylistModal } from './playlists-ui.js?v=53';
+import { registerProfileWatchChecker, selectAndPersistAvatar, syncCurrentUserStats, updateFanDashboard } from './profile.js?v=53';
+import { initReactions, loadEpisodeReactions } from './reactions.js?v=53';
+import { initShare, resetShareModalState, updateShareTimestampLabel } from './share.js?v=53';
 import {
     getArticleByEpNumber,
     getArticleById,
@@ -27,6 +27,7 @@ import {
     getEpisodeCandidates,
     getExactWatchSeconds,
     getMasterArticlesList,
+    getMomentsForEpisode,
     getPlaylistById,
     getPlaylistsContainingEpisode,
     getTimestamps,
@@ -40,13 +41,20 @@ import {
     recordCompletedShort,
     recordWatchHistory,
     resolveArticleByParam,
+    saveMoment,
     setCheckerCache,
     STORAGE_EXACT_WATCH_SECONDS,
     STORAGE_LAST_OPENED,
     STORAGE_TIMESTAMPS,
     toggleSaveEpisode
-} from './storage.js?v=52';
-import { attachImageFallbackHandler, escapeHTML, formatTimestampShort, parseDurationSeconds } from './utils.js?v=52';
+} from './storage.js?v=53';
+import {
+    attachImageFallbackHandler,
+    escapeHTML,
+    formatTimestampShort,
+    parseDurationSeconds,
+    showCustomToast
+} from './utils.js?v=53';
 
 const DEFAULT_PAGE_TITLE = document.title || 'Daily Dose of TMKOC | Taarak Mehta Ka Ooltah Chashmah';
 const PROBE_POOL_SIZE = 3;
@@ -65,6 +73,12 @@ let savedFeedScrollY = 0;
 let returnViewAfterClose = 'episodes-view';
 let activeQueue = null;
 let playlistsListenerBound = false;
+const STORAGE_THEATRE_MODE = 'tmkoc_theatre_mode';
+let sleepTimerMode = 'off';
+let sleepTimerInterval = null;
+let sleepTimerDeadline = 0;
+let pendingMomentCapture = null;
+let shortcutsBound = false;
 let pendingManualSeek = { sec: 0, until: 0 };
 let activeWatchTrackerTimer = null;
 let flushTimer = null;
@@ -1411,7 +1425,11 @@ function createMainPlayerEvents(playerToken) {
                     saveCompletedEpisode(currentArt.id);
                 }
                 flushWatchTracker();
-                if (localStorage.getItem('autoplayNext') !== 'false') {
+                if (sleepTimerMode === 'episode') {
+                    resetSleepTimer();
+                    clearAutoplayCountdown();
+                    showCustomToast('Sleep timer paused playback after episode.', 'success');
+                } else if (localStorage.getItem('autoplayNext') !== 'false') {
                     startAutoplayCountdown(currentArt, playbackSessionId);
                 }
             }
@@ -1551,10 +1569,251 @@ function updateWatchSaveButton(articleId) {
     if (saveLabel) saveLabel.textContent = saved ? 'Saved' : 'Save';
 }
 
+function updateWatchMomentButton(articleId) {
+    const btn = document.getElementById('ep-moment-btn');
+    const labelEl = document.getElementById('ep-moment-label');
+    if (!btn) return;
+    const count = articleId ? getMomentsForEpisode(articleId).length : 0;
+    btn.classList.toggle('is-active', count > 0);
+    if (labelEl) {
+        labelEl.textContent = count > 0 ? `Moments (${count})` : 'Moment';
+    }
+}
+
+function closeMomentModal() {
+    const modal = document.getElementById('moment-modal');
+    if (!modal) return;
+    modal.classList.remove('is-active');
+    modal.setAttribute('aria-hidden', 'true');
+    pendingMomentCapture = null;
+    setTimeout(() => {
+        if (!modal.classList.contains('is-active')) {
+            modal.style.display = 'none';
+        }
+    }, 180);
+}
+
+function openMomentModal() {
+    if (!currentModalArticle) return;
+    const modal = document.getElementById('moment-modal');
+    const subEl = document.getElementById('moment-modal-sub');
+    const noteInput = document.getElementById('moment-note-input');
+    const charsEl = document.getElementById('moment-note-chars');
+    if (!modal) return;
+
+    const secs = getCurrentPlayerSeconds();
+    pendingMomentCapture = {
+        articleId: currentModalArticle.id,
+        epNumber: currentModalArticle.epNumber,
+        seconds: secs
+    };
+
+    if (subEl) {
+        subEl.textContent = `EP ${currentModalArticle.epNumber} • ${formatTimestampShort(secs)}`;
+    }
+    if (noteInput) noteInput.value = '';
+    if (charsEl) charsEl.textContent = '0 / 120';
+
+    modal.style.display = 'flex';
+    void modal.offsetWidth;
+    modal.classList.add('is-active');
+    modal.setAttribute('aria-hidden', 'false');
+    setTimeout(() => noteInput?.focus(), 40);
+}
+
+function bindMomentModal() {
+    const modal = document.getElementById('moment-modal');
+    if (!modal || modal.dataset.bound) return;
+    modal.dataset.bound = 'true';
+
+    const noteInput = document.getElementById('moment-note-input');
+    const charsEl = document.getElementById('moment-note-chars');
+    const form = document.getElementById('moment-form');
+
+    document.getElementById('moment-modal-close-btn')?.addEventListener('click', closeMomentModal);
+    document.getElementById('moment-cancel-btn')?.addEventListener('click', closeMomentModal);
+    modal.addEventListener('click', (e) => {
+        if (e.target === modal) closeMomentModal();
+    });
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && modal.classList.contains('is-active')) {
+            closeMomentModal();
+        }
+    });
+
+    noteInput?.addEventListener('input', () => {
+        if (charsEl) charsEl.textContent = `${noteInput.value.length} / 120`;
+    });
+
+    form?.addEventListener('submit', (e) => {
+        e.preventDefault();
+        if (!pendingMomentCapture) return;
+        const { articleId, seconds } = pendingMomentCapture;
+        const created = saveMoment(articleId, seconds, noteInput?.value || '');
+        closeMomentModal();
+        if (created) {
+            if (currentModalArticle) {
+                updateWatchMomentButton(currentModalArticle.id);
+            }
+            showCustomToast(`Bookmarked moment at ${created.timeLabel}!`, 'success');
+        }
+    });
+}
+
+function setSleepMenuOpen(open) {
+    const menu = document.getElementById('sleep-timer-menu');
+    const btn = document.getElementById('ep-sleep-btn');
+    if (menu) menu.style.display = open ? 'flex' : 'none';
+    if (btn) btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+}
+
+function updateSleepTimerUI() {
+    const btn = document.getElementById('ep-sleep-btn');
+    const labelEl = document.getElementById('ep-sleep-label');
+    if (btn) {
+        btn.classList.toggle('is-active', sleepTimerMode !== 'off');
+    }
+    if (labelEl) {
+        if (sleepTimerMode === 'off') {
+            labelEl.textContent = 'Sleep Timer';
+        } else if (sleepTimerMode === 'episode') {
+            labelEl.textContent = 'End of Ep';
+        } else {
+            const secsLeft = Math.max(0, Math.ceil((sleepTimerDeadline - Date.now()) / 1000));
+            labelEl.textContent = formatTimestampShort(secsLeft);
+        }
+    }
+    document.querySelectorAll('#sleep-timer-menu [data-sleep-mode]').forEach((opt) => {
+        const isCurrent = opt.dataset.sleepMode === sleepTimerMode;
+        opt.classList.toggle('active', isCurrent);
+        opt.setAttribute('aria-checked', isCurrent ? 'true' : 'false');
+    });
+}
+
+function resetSleepTimer() {
+    if (sleepTimerInterval) {
+        clearInterval(sleepTimerInterval);
+        sleepTimerInterval = null;
+    }
+    sleepTimerMode = 'off';
+    sleepTimerDeadline = 0;
+    updateSleepTimerUI();
+}
+
+function setSleepTimer(mode) {
+    if (sleepTimerInterval) {
+        clearInterval(sleepTimerInterval);
+        sleepTimerInterval = null;
+    }
+    sleepTimerMode = mode || 'off';
+    sleepTimerDeadline = 0;
+    setSleepMenuOpen(false);
+
+    if (sleepTimerMode === 'off') {
+        updateSleepTimerUI();
+        showCustomToast('Sleep timer turned off.', 'success');
+        return;
+    }
+
+    if (sleepTimerMode === 'episode') {
+        updateSleepTimerUI();
+        showCustomToast('Sleep timer set: pause after this episode.', 'success');
+        return;
+    }
+
+    const mins = parseInt(sleepTimerMode, 10) || 30;
+    sleepTimerDeadline = Date.now() + mins * 60 * 1000;
+    updateSleepTimerUI();
+    showCustomToast(`Sleep timer set for ${mins} minutes.`, 'success');
+
+    sleepTimerInterval = setInterval(() => {
+        if (sleepTimerMode !== '30' && sleepTimerMode !== '60') {
+            resetSleepTimer();
+            return;
+        }
+        const remaining = sleepTimerDeadline - Date.now();
+        if (remaining <= 0) {
+            resetSleepTimer();
+            clearAutoplayCountdown();
+            try { ytPlayer?.pauseVideo?.(); } catch (e) {}
+            showCustomToast('Sleep timer finished — playback paused.', 'success');
+            return;
+        }
+        updateSleepTimerUI();
+    }, 1000);
+}
+
+function applyTheatreModeState(enabled) {
+    const watchView = document.getElementById('watch-view');
+    const btn = document.getElementById('ep-theatre-btn');
+    const isOn = Boolean(enabled);
+    if (watchView) watchView.classList.toggle('is-theatre', isOn);
+    if (btn) {
+        btn.classList.toggle('is-active', isOn);
+        btn.setAttribute('aria-pressed', isOn ? 'true' : 'false');
+    }
+}
+
+function toggleTheatreMode() {
+    const watchView = document.getElementById('watch-view');
+    const next = !(watchView && watchView.classList.contains('is-theatre'));
+    try {
+        localStorage.setItem(STORAGE_THEATRE_MODE, next ? 'true' : 'false');
+    } catch (e) {}
+    applyTheatreModeState(next);
+}
+
+function toggleWatchFullscreen() {
+    try {
+        if (document.fullscreenElement) {
+            document.exitFullscreen?.().catch?.(() => {});
+            return;
+        }
+        const viewport = document.querySelector('.tmkoc-video-viewport');
+        viewport?.requestFullscreen?.().catch?.(() => {});
+    } catch (e) {}
+}
+
+function bindWatchKeyboardShortcuts() {
+    if (shortcutsBound) return;
+    shortcutsBound = true;
+    document.addEventListener('keydown', (e) => {
+        if (!isWatchViewOpen() || e.ctrlKey || e.metaKey || e.altKey) return;
+        const activeTag = document.activeElement?.tagName;
+        if (activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT' || document.activeElement?.isContentEditable) {
+            return;
+        }
+        if (document.querySelector('.is-active[role="dialog"], .name-prompt-backdrop.is-active, .yt-share-backdrop.is-active, .confirm-modal-backdrop.is-active')) {
+            return;
+        }
+
+        const key = String(e.key || '').toLowerCase();
+        if (key === 'n') {
+            e.preventDefault();
+            window.navCleanEp?.(1);
+        } else if (key === 'p') {
+            e.preventDefault();
+            window.navCleanEp?.(-1);
+        } else if (key === 's') {
+            e.preventDefault();
+            document.getElementById('ep-save-btn')?.click();
+        } else if (key === 't') {
+            e.preventDefault();
+            toggleTheatreMode();
+        } else if (key === 'f') {
+            e.preventDefault();
+            toggleWatchFullscreen();
+        }
+    });
+}
+
 function bindWatchViewControls() {
     const watchView = document.getElementById('watch-view');
     if (!watchView || watchView.dataset.watchBound) return;
     watchView.dataset.watchBound = 'true';
+
+    bindMomentModal();
+    bindWatchKeyboardShortcuts();
 
     document.getElementById('watch-back-btn')?.addEventListener('click', () => {
         window.closeCleanPlayer();
@@ -1577,6 +1836,33 @@ function bindWatchViewControls() {
     document.getElementById('ep-playlist-btn')?.addEventListener('click', () => {
         if (!currentModalArticle) return;
         openSaveToPlaylistModal(currentModalArticle.id);
+    });
+
+    document.getElementById('ep-moment-btn')?.addEventListener('click', () => {
+        openMomentModal();
+    });
+
+    document.getElementById('ep-sleep-btn')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const menu = document.getElementById('sleep-timer-menu');
+        const isOpen = menu && menu.style.display !== 'none';
+        setSleepMenuOpen(!isOpen);
+    });
+
+    document.getElementById('sleep-timer-menu')?.addEventListener('click', (e) => {
+        const opt = e.target.closest('[data-sleep-mode]');
+        if (!opt) return;
+        setSleepTimer(opt.dataset.sleepMode);
+    });
+
+    document.addEventListener('click', (e) => {
+        if (!e.target.closest('.yt-sleep-wrap')) {
+            setSleepMenuOpen(false);
+        }
+    });
+
+    document.getElementById('ep-theatre-btn')?.addEventListener('click', () => {
+        toggleTheatreMode();
     });
 
     document.getElementById('watch-queue-panel')?.addEventListener('click', (e) => {
@@ -1603,6 +1889,7 @@ function bindWatchViewControls() {
         window.addEventListener('tmkoc:library-updated', () => {
             if (currentModalArticle && isWatchViewOpen()) {
                 updateWatchSaveButton(currentModalArticle.id);
+                updateWatchMomentButton(currentModalArticle.id);
             }
         });
     }
@@ -1673,6 +1960,14 @@ export function openCleanPlayer(article, options = {}) {
     ensureBackgroundAudioKeepAlive();
     bindWatchViewControls();
 
+    let savedTheatre = false;
+    try {
+        savedTheatre = localStorage.getItem(STORAGE_THEATRE_MODE) === 'true';
+    } catch (e) {}
+    applyTheatreModeState(savedTheatre);
+    setSleepMenuOpen(false);
+    updateSleepTimerUI();
+
     const episodesView = document.getElementById('episodes-view');
     const dashboardView = document.getElementById('fan-dashboard-view');
     const profileView = document.getElementById('profile-view');
@@ -1704,6 +1999,7 @@ export function openCleanPlayer(article, options = {}) {
     resetShareModalState();
     updateWatchSaveButton(article.id);
     updateWatchPlaylistButton(article.id);
+    updateWatchMomentButton(article.id);
     collapseCommentComposer(true);
     clearCommentError();
     updateComposerIdentity();
@@ -1953,6 +2249,9 @@ window.closeCleanPlayer = function(closeOptions = {}) {
     }
 
     resetShareModalState();
+    closeMomentModal();
+    setSleepMenuOpen(false);
+    resetSleepTimer();
     const watchView = document.getElementById('watch-view');
     const headerBackBtn = document.getElementById('watch-back-btn');
     if (watchView) watchView.style.display = 'none';
@@ -2025,7 +2324,7 @@ window.closeCleanPlayer = function(closeOptions = {}) {
     syncUrlWithEpisode(null, false);
     resetPendingCommentsOnClose();
     stopActiveWatchTracker();
-    if (!closeOptions.skipScrollRestore && targetReturnView === 'history-view') {
+    if (!closeOptions.skipScrollRestore) {
         try { window.dispatchEvent(new CustomEvent('tmkoc:history-updated')); } catch (e) {}
     }
     currentModalArticle = null;

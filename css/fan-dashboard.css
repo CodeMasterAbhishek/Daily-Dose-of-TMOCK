@@ -2167,6 +2167,42 @@
   flex: 1;
 }
 
+/* ================================================================
+   PHASE 4: MOMENTS CARDS & 5-TAB MOBILE RESPONSIVE GRID
+   ================================================================ */
+.moment-ts-badge {
+  background: rgba(11, 15, 25, 0.88);
+  color: #fbbf24;
+  font-weight: 800;
+}
+
+.moment-card__note {
+  margin: 2px 0 4px;
+  padding: 6px 10px;
+  border-left: 3px solid #f59e0b;
+  border-radius: 6px;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  font-size: 12.5px;
+  line-height: 1.4;
+  font-style: italic;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 600px) {
+  .profile-tabs {
+    flex-wrap: wrap;
+    width: 100%;
+    gap: 4px;
+  }
+  .profile-tab {
+    flex: 1 1 calc(33.33% - 4px);
+    min-width: 92px;
+    padding: 8px 6px;
+    font-size: 11.5px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .dash-animate {
     opacity: 1 !important;

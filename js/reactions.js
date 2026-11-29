@@ -6,9 +6,9 @@ import {
     getCachedEpisodeReactionSummary,
     setCachedEpisodeReactionSummary,
     setEpisodeReaction
-} from './supabase.js?v=52';
-import { notifyLibraryUpdated } from './storage.js?v=52';
-import { formatCompactCount } from './utils.js?v=52';
+} from './supabase.js?v=53';
+import { notifyLibraryUpdated } from './storage.js?v=53';
+import { formatCompactCount } from './utils.js?v=53';
 
 const reactionRequestSeq = {};
 let getCurrentArticleFn = () => null;

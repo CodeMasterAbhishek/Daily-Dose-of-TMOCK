@@ -10,7 +10,7 @@ import {
     saveUserAvatarToCloud,
     setEpisodeReaction,
     syncUserToCloud
-} from './supabase.js?v=52';
+} from './supabase.js?v=53';
 import {
     getAvatarInfo,
     getSelectedAvatarId,
@@ -18,15 +18,16 @@ import {
     renderAvatarBadgeHTML,
     renderAvatarPickerHTML,
     setSelectedAvatarId
-} from './avatars.js?v=52';
-import { downloadFanCardPNG, generateFanCardCanvas } from './fan-card.js?v=52';
-import { refreshOwnCommentAvatars, updateComposerIdentity } from './comments.js?v=52';
+} from './avatars.js?v=53';
+import { downloadFanCardPNG, generateFanCardCanvas } from './fan-card.js?v=53';
+import { refreshOwnCommentAvatars, updateComposerIdentity } from './comments.js?v=53';
 import {
     openDeletePlaylistModal,
     openPlaylistFormModal,
     openSaveToPlaylistModal
-} from './playlists-ui.js?v=52';
+} from './playlists-ui.js?v=53';
 import {
+    deleteMoment,
     getArticleById,
     getCompletedShortsList,
     getCompletedWatchedList,
@@ -39,6 +40,7 @@ import {
     getPlaylistById,
     getPlaylists,
     getSavedEpisodes,
+    getSavedMoments,
     getStreakData,
     getTimestamps,
     getUserBio,
@@ -50,7 +52,7 @@ import {
     STORAGE_HANDLE,
     toggleEpisodeInPlaylist,
     toggleSaveEpisode
-} from './storage.js?v=52';
+} from './storage.js?v=53';
 import {
     attachImageFallbackHandler,
     escapeHTML,
@@ -59,7 +61,7 @@ import {
     getRelativeTime,
     parseDurationSeconds,
     showCustomToast
-} from './utils.js?v=52';
+} from './utils.js?v=53';
 
 let isWatchViewOpenFn = () => false;
 let profileHooks = {};
@@ -891,30 +893,132 @@ function renderPlaylistsTab() {
     contentEl.innerHTML = `<div class="history-grid playlist-grid">${playlists.map(createPlaylistCardHTML).join('')}</div>`;
 }
 
+let activeMomentsQuery = '';
+
+function createMomentCardHTML(moment) {
+    const safeId = escapeHTML(moment.id);
+    const safeEpId = escapeHTML(moment.episodeId);
+    const { article, seconds, timeLabel, note, createdAt } = moment;
+    const epHref = `?ep=${encodeURIComponent(article.epNumber)}&t=${seconds}`;
+
+    return `
+        <article class="history-card moment-card" data-moment-id="${safeId}">
+            <a href="${epHref}" class="history-card__thumb-wrap" data-moment-play="${safeEpId}" data-moment-secs="${seconds}">
+                <img src="${escapeHTML(article.image)}" alt="${escapeHTML(article.title)}" loading="lazy" class="history-card__thumb">
+                <span class="history-card__play-overlay" aria-hidden="true">
+                    <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+                </span>
+                <span class="card-duration-badge moment-ts-badge">⏱ ${escapeHTML(timeLabel)}</span>
+            </a>
+            <div class="history-card__body">
+                <div class="history-card__top">
+                    <span class="history-card__ep">EP ${article.epNumber} • ${escapeHTML(getRelativeTime(createdAt))}</span>
+                    <button type="button" class="history-remove-btn" data-moment-delete="${safeId}" title="Delete moment" aria-label="Delete moment at ${escapeHTML(timeLabel)}">✕</button>
+                </div>
+                <h3 class="history-card__title">
+                    <a href="${epHref}" data-moment-play="${safeEpId}" data-moment-secs="${seconds}">${escapeHTML(article.title)}</a>
+                </h3>
+                ${note ? `<p class="moment-card__note">"${escapeHTML(note)}"</p>` : ''}
+                <div class="history-card__actions">
+                    <button type="button" class="history-play-btn" data-moment-play="${safeEpId}" data-moment-secs="${seconds}">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
+                        Jump to ${escapeHTML(timeLabel)}
+                    </button>
+                </div>
+            </div>
+        </article>
+    `;
+}
+
+function renderMomentsTab() {
+    const listEl = document.getElementById('moments-list');
+    const toolbarEl = document.getElementById('moments-toolbar');
+    const countEl = document.getElementById('moments-count');
+    if (!listEl) return 0;
+
+    attachImageFallbackHandler(listEl);
+    const moments = getSavedMoments();
+
+    if (toolbarEl) {
+        toolbarEl.style.display = moments.length > 0 ? 'flex' : 'none';
+    }
+
+    const q = (activeMomentsQuery || '').trim().toLowerCase();
+    const filtered = q
+        ? moments.filter((m) => {
+            const title = (m.article?.title || '').toLowerCase();
+            const note = (m.note || '').toLowerCase();
+            const epStr = String(m.epNumber || '');
+            return title.includes(q) || note.includes(q) || epStr.includes(q) || (m.timeLabel || '').includes(q);
+        })
+        : moments;
+
+    if (countEl) {
+        if (q) {
+            countEl.textContent = `${filtered.length} of ${moments.length} saved moment${moments.length === 1 ? '' : 's'}`;
+        } else {
+            countEl.textContent = `${moments.length} saved moment${moments.length === 1 ? '' : 's'}`;
+        }
+    }
+
+    if (moments.length === 0) {
+        listEl.innerHTML = `
+            <div class="history-empty dash-animate">
+                <div class="history-empty__icon" aria-hidden="true">
+                    <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
+                </div>
+                <h3 class="history-empty__title">No saved moments yet</h3>
+                <p class="history-empty__desc">Tap <strong>Moment</strong> while watching any episode to save a favorite scene at its exact timestamp with a note.</p>
+                <button type="button" class="history-empty__cta" data-profile-browse="true">Browse Episodes</button>
+            </div>
+        `;
+        return 0;
+    }
+
+    if (filtered.length === 0) {
+        listEl.innerHTML = `
+            <div class="history-empty">
+                <h3 class="history-empty__title">No matching moments</h3>
+                <p class="history-empty__desc">No saved moments matched "${escapeHTML(activeMomentsQuery)}".</p>
+            </div>
+        `;
+        return moments.length;
+    }
+
+    listEl.innerHTML = `<div class="history-grid moments-grid">${filtered.map(createMomentCardHTML).join('')}</div>`;
+    return moments.length;
+}
+
 function refreshProfileLibraryUI() {
     const savedCount = getSavedEpisodes().length;
     const playlistsCount = getPlaylists().length;
+    const momentsCount = getSavedMoments().length;
     const likedCount = getLikedEpisodes().length;
 
     const savedStatEl = document.getElementById('ig-stat-saved');
     const playlistsStatEl = document.getElementById('ig-stat-playlists');
+    const momentsStatEl = document.getElementById('ig-stat-moments');
     const savedTabCountEl = document.getElementById('profile-tab-count-saved');
     const playlistsTabCountEl = document.getElementById('profile-tab-count-playlists');
+    const momentsTabCountEl = document.getElementById('profile-tab-count-moments');
     const likedTabCountEl = document.getElementById('profile-tab-count-liked');
 
     if (savedStatEl) savedStatEl.textContent = String(savedCount);
     if (playlistsStatEl) playlistsStatEl.textContent = String(playlistsCount);
+    if (momentsStatEl) momentsStatEl.textContent = String(momentsCount);
     if (savedTabCountEl) savedTabCountEl.textContent = String(savedCount);
     if (playlistsTabCountEl) playlistsTabCountEl.textContent = String(playlistsCount);
+    if (momentsTabCountEl) momentsTabCountEl.textContent = String(momentsCount);
     if (likedTabCountEl) likedTabCountEl.textContent = String(likedCount);
 
     renderLibraryTab('saved');
     renderLibraryTab('liked');
     renderPlaylistsTab();
+    renderMomentsTab();
 }
 
 function switchProfileTab(tabName) {
-    const validTabs = ['saved', 'playlists', 'liked', 'stats'];
+    const validTabs = ['saved', 'playlists', 'moments', 'liked', 'stats'];
     activeProfileTab = validTabs.includes(tabName) ? tabName : 'saved';
 
     document.querySelectorAll('[data-profile-tab]').forEach((btn) => {
@@ -934,6 +1038,8 @@ function switchProfileTab(tabName) {
         renderLibraryTab(activeProfileTab);
     } else if (activeProfileTab === 'playlists') {
         renderPlaylistsTab();
+    } else if (activeProfileTab === 'moments') {
+        renderMomentsTab();
     }
 }
 
@@ -1255,6 +1361,29 @@ function bindProfileInteractions() {
                 return;
             }
 
+            const momentDeleteBtn = e.target.closest('[data-moment-delete]');
+            if (momentDeleteBtn) {
+                e.preventDefault();
+                e.stopPropagation();
+                deleteMoment(momentDeleteBtn.dataset.momentDelete);
+                showCustomToast('Moment removed', 'success');
+                return;
+            }
+
+            const momentPlayTrigger = e.target.closest('[data-moment-play]');
+            if (momentPlayTrigger) {
+                if (momentPlayTrigger.tagName === 'A' && (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0)) {
+                    return;
+                }
+                e.preventDefault();
+                const secs = Math.max(0, parseInt(momentPlayTrigger.dataset.momentSecs || '0', 10) || 0);
+                window.playEpisode?.(momentPlayTrigger.dataset.momentPlay, {
+                    startSecondsOverride: secs,
+                    returnView: 'profile-view'
+                });
+                return;
+            }
+
             const removeBtn = e.target.closest('[data-lib-remove]');
             if (removeBtn) {
                 e.preventDefault();
@@ -1292,6 +1421,11 @@ function bindProfileInteractions() {
                     renderLibraryTab(kind);
                 });
             }
+        });
+
+        document.getElementById('moments-search-input')?.addEventListener('input', (e) => {
+            activeMomentsQuery = e.target.value;
+            renderMomentsTab();
         });
 
         document.getElementById('playlists-content')?.addEventListener('input', (e) => {

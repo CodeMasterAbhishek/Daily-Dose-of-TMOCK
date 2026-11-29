@@ -29,8 +29,8 @@
     <!-- CSS -->
     <link rel="stylesheet" href="css/variables.css?v=1.0.3">
     <link rel="stylesheet" href="css/layout.css?v=1.0.5">
-    <link rel="stylesheet" href="css/style.css?v=1.0.25">
-    <link rel="stylesheet" href="css/fan-dashboard.css?v=1.0.13">
+    <link rel="stylesheet" href="css/style.css?v=1.0.26">
+    <link rel="stylesheet" href="css/fan-dashboard.css?v=1.0.14">
 </head>
 <body>
 
@@ -115,21 +115,84 @@
 
     <main id="episodes-view" class="container" style="margin-top: 1.5rem;">
 
-        <!-- Active Storyline Arc Header (Shown when viewing a specific storyline arc) -->
-        <div id="storyline-active-bar" class="storyline-active-bar" style="display: none;">
-            <div class="storyline-active-bar__meta">
-                <span class="storyline-active-bar__kicker">Storyline Arc</span>
-                <h2 id="storyline-active-title" class="storyline-active-bar__title">Arc Title</h2>
-                <span id="storyline-active-sub" class="storyline-active-bar__sub">EP 1 – EP 10</span>
-            </div>
-            <div class="storyline-active-bar__actions">
-                <button type="button" id="storyline-play-all-btn" class="history-play-btn storyline-play-all-pill">
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
-                    Play All Arc
-                </button>
-                <button type="button" id="storyline-back-btn" class="ig-action-btn ig-action-btn--secondary">← All Storylines</button>
-            </div>
-        </div>
+        <!-- Home Feed Continue Watching Shelf -->
+        <section id="continue-watching-strip" class="continue-strip" style="display: none;" aria-label="Continue Watching"></section>
+
+        <!-- Dedicated YouTube Playlist Style View for Storylines -->
+        <section id="storyline-playlist-view" class="yt-playlist-view" style="display: none;" aria-label="Storyline Arc Playlist">
+            <!-- Left Sticky Sidebar -->
+            <aside class="yt-playlist-sidebar">
+                <div class="yt-playlist-sidebar__inner">
+                    <!-- Playlist Cover Art -->
+                    <div class="yt-playlist-cover-wrap">
+                        <img id="yt-pl-cover-img" src="assets/ep-fallback.svg" alt="Storyline Cover" class="yt-playlist-cover">
+                        <span id="yt-pl-episodes-badge" class="yt-playlist-cover-badge">0 EPISODES</span>
+                        <div class="yt-playlist-cover-overlay">
+                            <button type="button" id="yt-pl-cover-play-btn" class="yt-playlist-cover-play-btn" title="Play All" aria-label="Play all episodes">
+                                <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Arc Title & Metadata -->
+                    <div class="yt-playlist-meta">
+                        <h1 id="yt-pl-title" class="yt-playlist-title">Storyline Arc</h1>
+                        <div class="yt-playlist-author">
+                            <span id="yt-pl-category">TMKOC Classic</span>
+                        </div>
+                        <div class="yt-playlist-stats">
+                            <span id="yt-pl-count">0 episodes</span> • <span id="yt-pl-range">EP 1 – EP 1</span>
+                        </div>
+                        <div id="yt-pl-rating-badge" class="yt-playlist-rating-pill" style="display: none;">
+                            <span>⭐</span>
+                            <span id="yt-pl-rating-val">0</span><span>/10 Community Rating</span>
+                        </div>
+                    </div>
+
+                    <!-- Action Buttons (Play All, Shuffle, Share, Back) -->
+                    <div class="yt-playlist-action-bar">
+                        <button type="button" id="yt-pl-play-all-btn" class="yt-action-btn yt-action-btn--primary">
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+                            <span>Play all</span>
+                        </button>
+                        <button type="button" id="yt-pl-shuffle-btn" class="yt-action-btn yt-action-btn--ghost" title="Shuffle episodes">
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 3 21 3 21 8"></polyline><line x1="4" y1="20" x2="21" y2="3"></line><polyline points="21 16 21 21 16 21"></polyline><line x1="15" y1="15" x2="21" y2="21"></line><line x1="4" y1="4" x2="9" y2="9"></line></svg>
+                            <span>Shuffle</span>
+                        </button>
+                        <button type="button" id="yt-pl-share-btn" class="yt-action-btn yt-action-btn--icon" title="Share this Storyline Playlist" aria-label="Share storyline">
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"></path><polyline points="16 6 12 2 8 6"></polyline><line x1="12" y1="2" x2="12" y2="15"></line></svg>
+                        </button>
+                    </div>
+
+                    <!-- Storyline Description Box -->
+                    <div id="yt-pl-desc-container" class="yt-playlist-desc-box" style="display: none;">
+                        <p id="yt-pl-description" class="yt-playlist-desc-text"></p>
+                        <button type="button" id="yt-pl-desc-toggle" class="yt-playlist-desc-toggle" style="display: none;">Show more</button>
+                    </div>
+
+                    <!-- Highlights Box -->
+                    <div id="yt-pl-highlights-box" class="yt-playlist-highlights-box" style="display: none;">
+                        <span class="yt-playlist-highlights-label">💡 Community Highlights</span>
+                        <div id="yt-pl-highlights-list" class="yt-playlist-highlights-list"></div>
+                    </div>
+
+                    <!-- Back to All Storylines Button -->
+                    <button type="button" id="yt-pl-back-btn" class="yt-back-to-storylines-btn">
+                        ← Back to All Storylines
+                    </button>
+                </div>
+            </aside>
+
+            <!-- Right Main Area: Episodes List -->
+            <section class="yt-playlist-main">
+                <div class="yt-playlist-list-header">
+                    <span id="yt-pl-list-count" class="yt-playlist-list-count">0 EPISODES</span>
+                </div>
+                <div id="yt-playlist-items" class="yt-playlist-items-container">
+                    <!-- Dynamically populated rows -->
+                </div>
+            </section>
+        </section>
 
         <!-- Dynamic Content Area (Grid) -->
         <section id="news-container" class="news-grid" aria-live="polite">
@@ -207,9 +270,32 @@
                                 <span id="ep-playlist-label">Playlist</span>
                             </button>
 
+                            <button type="button" id="ep-moment-btn" class="yt-pill-btn tmkoc-moment-btn" title="Bookmark a Moment at current timestamp">
+                                <svg class="tmkoc-action-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
+                                <span id="ep-moment-label">Moment</span>
+                            </button>
+
                             <button type="button" id="ep-share-btn" class="yt-pill-btn tmkoc-share-btn" aria-expanded="false" aria-haspopup="dialog" title="Share">
                                 <svg class="tmkoc-action-icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"></path><polyline points="16 6 12 2 8 6"></polyline><line x1="12" y1="2" x2="12" y2="15"></line></svg>
                                 <span id="ep-share-label">Share</span>
+                            </button>
+
+                            <div class="yt-sleep-wrap">
+                                <button type="button" id="ep-sleep-btn" class="yt-pill-btn tmkoc-sleep-btn" aria-expanded="false" aria-haspopup="menu" title="Sleep timer">
+                                    <svg class="tmkoc-action-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path></svg>
+                                    <span id="ep-sleep-label">Sleep Timer</span>
+                                </button>
+                                <div id="sleep-timer-menu" class="yt-sleep-menu" role="menu" style="display: none;" aria-label="Sleep Timer duration">
+                                    <button type="button" class="yt-sleep-option active" role="menuitemradio" aria-checked="true" data-sleep-mode="off">Off</button>
+                                    <button type="button" class="yt-sleep-option" role="menuitemradio" aria-checked="false" data-sleep-mode="episode">End of episode</button>
+                                    <button type="button" class="yt-sleep-option" role="menuitemradio" aria-checked="false" data-sleep-mode="30">30 minutes</button>
+                                    <button type="button" class="yt-sleep-option" role="menuitemradio" aria-checked="false" data-sleep-mode="60">60 minutes</button>
+                                </div>
+                            </div>
+
+                            <button type="button" id="ep-theatre-btn" class="yt-pill-btn tmkoc-theatre-btn" aria-pressed="false" title="Theatre mode (Shortcut: T)">
+                                <svg class="tmkoc-action-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2"></rect></svg>
+                                <span id="ep-theatre-label">Theatre</span>
                             </button>
 
                             <label class="yt-pill-btn yt-autoplay-pill" title="Autoplay next episode">
@@ -361,6 +447,10 @@
                                 <strong id="ig-stat-playlists">0</strong>
                                 <span>Playlists</span>
                             </button>
+                            <button type="button" class="ig-stat ig-stat--btn" data-profile-tab-jump="moments" title="View Saved Moments">
+                                <strong id="ig-stat-moments">0</strong>
+                                <span>Moments</span>
+                            </button>
                         </div>
                     </div>
                 </div>
@@ -377,6 +467,11 @@
                     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="8" y1="6" x2="21" y2="6"></line><line x1="8" y1="12" x2="21" y2="12"></line><line x1="8" y1="18" x2="15" y2="18"></line><polygon points="19 14 23 17 19 20 19 14"></polygon></svg>
                     <span>Playlists</span>
                     <span id="profile-tab-count-playlists" class="profile-tab__count">0</span>
+                </button>
+                <button type="button" id="tab-btn-moments" class="profile-tab" data-profile-tab="moments" role="tab" aria-selected="false" aria-controls="profile-tab-moments">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
+                    <span>Moments</span>
+                    <span id="profile-tab-count-moments" class="profile-tab__count">0</span>
                 </button>
                 <button type="button" id="tab-btn-liked" class="profile-tab" data-profile-tab="liked" role="tab" aria-selected="false" aria-controls="profile-tab-liked">
                     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 9V5a3 3 0 0 0-3-3l-4 9v11h11.28a2 2 0 0 0 2-1.7l1.38-9a2 2 0 0 0-2-2.3zM7 22H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h3"></path></svg>
@@ -419,7 +514,19 @@
                 <div id="playlists-content"></div>
             </div>
 
-            <!-- Tab 3: Liked Episodes -->
+            <!-- Tab 3: Saved Timestamp Moments -->
+            <div id="profile-tab-moments" class="profile-tab-panel" role="tabpanel" aria-labelledby="tab-btn-moments" style="display: none;">
+                <div id="moments-toolbar" class="profile-subbar" style="display: none;">
+                    <span id="moments-count" class="profile-subbar__count">0 saved moments</span>
+                    <div class="search-input-wrapper history-search-wrap">
+                        <svg class="search-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+                        <input type="text" id="moments-search-input" placeholder="Filter moments or notes..." aria-label="Filter saved moments">
+                    </div>
+                </div>
+                <div id="moments-list"></div>
+            </div>
+
+            <!-- Tab 4: Liked Episodes -->
             <div id="profile-tab-liked" class="profile-tab-panel" role="tabpanel" aria-labelledby="tab-btn-liked" style="display: none;">
                 <div id="liked-toolbar" class="profile-subbar" style="display: none;">
                     <span id="liked-count" class="profile-subbar__count">0 liked episodes</span>
@@ -819,6 +926,29 @@
         </div>
     </div>
 
+    <!-- Save Timestamp Moment Modal -->
+    <div id="moment-modal" class="name-prompt-backdrop edit-profile-backdrop" style="display: none;" aria-hidden="true">
+        <div class="name-prompt-card edit-profile-card stp-modal-card" role="dialog" aria-modal="true" aria-labelledby="moment-modal-title">
+            <button type="button" class="name-prompt-close" id="moment-modal-close-btn" aria-label="Close" title="Close">✕</button>
+            <h3 id="moment-modal-title" class="name-prompt-title" style="margin-bottom: 4px;">Bookmark Moment</h3>
+            <p id="moment-modal-sub" class="stp-episode-subtitle">EP 1 • 0:00</p>
+
+            <form id="moment-form" onsubmit="return false;" style="margin-top: 12px;">
+                <div class="edit-field-group">
+                    <div class="edit-field-head">
+                        <label class="edit-field-label" for="moment-note-input">Scene Note (optional)</label>
+                        <span id="moment-note-chars" class="edit-char-count">0 / 120</span>
+                    </div>
+                    <input type="text" id="moment-note-input" class="name-prompt-input" placeholder="e.g. Bhide gets scolded by Madhavi!" maxlength="120" autocomplete="off">
+                </div>
+                <div class="name-prompt-actions edit-profile-actions">
+                    <button type="button" id="moment-cancel-btn" class="name-prompt-btn name-prompt-btn--ghost">Cancel</button>
+                    <button type="submit" id="moment-save-btn" class="name-prompt-btn name-prompt-btn--primary">Save Moment</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
     <!-- Global Custom Toast Notification -->
     <div id="custom-toast" class="custom-toast" style="display: none;" role="status" aria-live="polite">
         <span id="custom-toast-icon" class="custom-toast__icon"></span>
@@ -826,6 +956,6 @@
     </div>
 
     <!-- Scripts -->
-    <script type="module" src="js/app.js?v=52"></script>
+    <script type="module" src="js/app.js?v=53"></script>
 </body>
 </html>
