@@ -538,6 +538,29 @@ export async function updateFanDashboard() {
     if (qsStreak) qsStreak.textContent = `${currentStreak} days`;
     if (qsLevel) qsLevel.textContent = level.title;
 
+    const nextLabelEl = document.getElementById('qs-next-label');
+    const nextCountEl = document.getElementById('qs-next-count');
+    const nextBarEl = document.getElementById('qs-next-bar');
+    if (nextLabelEl && nextCountEl && nextBarEl) {
+        const tiers = [
+            { target: 51, name: 'Soda Shop Regular' },
+            { target: 301, name: "Bapuji's Favorite" },
+            { target: 1000, name: 'Gokuldham Legend' }
+        ];
+        const nextTier = tiers.find((t) => watchedCount < t.target);
+        if (nextTier) {
+            const remaining = nextTier.target - watchedCount;
+            const pct = Math.min(100, Math.max(2, Math.round((watchedCount / nextTier.target) * 100)));
+            nextLabelEl.textContent = `${remaining} more to ${nextTier.name}`;
+            nextCountEl.textContent = `${watchedCount} / ${nextTier.target}`;
+            nextBarEl.style.width = `${pct}%`;
+        } else {
+            nextLabelEl.textContent = 'Highest rank unlocked: Gokuldham Legend';
+            nextCountEl.textContent = `${watchedCount} eps`;
+            nextBarEl.style.width = '100%';
+        }
+    }
+
     await syncCurrentUserStats();
     await renderLeaderboardList(savedHandle, watchedCount, decimalHours, level.title);
 }

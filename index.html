@@ -30,7 +30,7 @@
     <link rel="stylesheet" href="css/variables.css?v=1.0.3">
     <link rel="stylesheet" href="css/layout.css?v=1.0.5">
     <link rel="stylesheet" href="css/style.css?v=1.0.23">
-    <link rel="stylesheet" href="css/fan-dashboard.css?v=1.0.10">
+    <link rel="stylesheet" href="css/fan-dashboard.css?v=1.0.11">
 </head>
 <body>
 
@@ -298,7 +298,7 @@
             <!-- Two-Column Profile Bento Grid -->
             <div class="profile-grid">
                 <div class="profile-col">
-                    <!-- Handle & Character Avatar -->
+                    <!-- Handle -->
                     <div class="sidebar-section dash-animate" style="padding: 18px 20px;">
                         <div style="font-size: 14px; font-weight: 800; color: var(--text-primary); margin-bottom: 12px; display: flex; align-items: center; gap: 8px;">
                             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>
@@ -309,17 +309,8 @@
                             <button id="save-handle-btn" class="handle-bar__save" onclick="saveUserHandle()" style="padding: 10px 16px; border-radius: 8px;">Save</button>
                         </div>
                         <div id="handle-feedback" class="handle-feedback" style="display: none;"></div>
-                        <div id="avatar-picker-section" class="avatar-picker-section">
-                            <div class="avatar-picker-header">
-                                <span class="avatar-picker-title">Gokuldham Avatar</span>
-                                <span id="selected-avatar-name" class="avatar-picker-selected">Initial</span>
-                            </div>
-                            <div id="sidebar-avatar-grid" class="avatar-picker-grid" role="radiogroup" aria-label="Choose Gokuldham character avatar"></div>
-                        </div>
                     </div>
-                </div>
 
-                <div class="profile-col">
                     <!-- Quick Stats -->
                     <div class="sidebar-section dash-animate">
                         <div class="sidebar-section__header">
@@ -369,6 +360,15 @@
                                 <span id="qs-level" class="qs-row__value">Gokuldham Resident</span>
                             </div>
                         </div>
+                        <div id="qs-progress-box" class="qs-progress-box">
+                            <div class="qs-progress-head">
+                                <span id="qs-next-label" class="qs-progress-label">Next rank progress</span>
+                                <span id="qs-next-count" class="qs-progress-count">0 / 51</span>
+                            </div>
+                            <div class="qs-progress-track">
+                                <div id="qs-next-bar" class="qs-progress-fill" style="width: 0%;"></div>
+                            </div>
+                        </div>
                     </div>
 
                     <!-- Phase 4: Superfan Status Card -->
@@ -390,6 +390,19 @@
                         </div>
                     </div>
                 </div>
+
+                <div class="profile-col">
+                    <!-- Standalone Gokuldham Character Avatar Card -->
+                    <div class="sidebar-section dash-animate" style="padding: 18px 20px;">
+                        <div id="avatar-picker-section" class="avatar-picker-section avatar-picker-section--standalone">
+                            <div class="avatar-picker-header">
+                                <span class="avatar-picker-title" style="font-size: 14px; font-weight: 800;">Gokuldham Avatar</span>
+                                <span id="selected-avatar-name" class="avatar-picker-selected">Initial</span>
+                            </div>
+                            <div id="sidebar-avatar-grid" class="avatar-picker-grid" role="radiogroup" aria-label="Choose Gokuldham character avatar"></div>
+                        </div>
+                    </div>
+                </div>
             </div>
         </div>
     </section>
@@ -401,9 +414,12 @@
                 <div class="history-toolbar__head">
                     <div>
                         <h2 class="history-toolbar__title">Watch History</h2>
-                        <span id="history-count" class="history-toolbar__count">0 episodes</span>
+                        <span id="history-count" class="history-toolbar__count">Resume right where you left off · 0 episodes</span>
                     </div>
-                    <button type="button" id="clear-history-btn" class="history-clear-btn" style="display: none;">Clear History</button>
+                    <button type="button" id="clear-history-btn" class="history-clear-btn" style="display: none;">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path><path d="M10 11v6"></path><path d="M14 11v6"></path><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path></svg>
+                        Clear History
+                    </button>
                 </div>
                 <div class="history-toolbar__controls">
                     <div class="history-filter-tabs" role="tablist" aria-label="Filter watch history">
@@ -420,6 +436,21 @@
             <div id="history-list"></div>
         </div>
     </section>
+
+    <!-- Clear History Confirmation Modal -->
+    <div id="clear-history-modal" class="confirm-modal-backdrop" style="display: none;" aria-hidden="true">
+        <div class="confirm-modal-card" role="dialog" aria-modal="true" aria-labelledby="clear-history-modal-title">
+            <div class="confirm-modal-icon" aria-hidden="true">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path><path d="M10 11v6"></path><path d="M14 11v6"></path><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path></svg>
+            </div>
+            <h3 id="clear-history-modal-title" class="confirm-modal-title">Clear Watch History?</h3>
+            <p id="clear-history-modal-desc" class="confirm-modal-desc">Are you sure you want to clear your watch history? Your leaderboard rank and watch stats will remain intact.</p>
+            <div class="confirm-modal-actions">
+                <button type="button" id="clear-history-cancel-btn" class="confirm-modal-btn confirm-modal-btn--cancel">Cancel</button>
+                <button type="button" id="clear-history-confirm-btn" class="confirm-modal-btn confirm-modal-btn--danger">Yes, Clear History</button>
+            </div>
+        </div>
+    </div>
 
 
 

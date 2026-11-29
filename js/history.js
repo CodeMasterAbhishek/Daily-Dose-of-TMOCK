@@ -18,7 +18,6 @@ import {
 
 let activeHistoryFilter = 'all';
 let activeHistoryQuery = '';
-let clearConfirmTimeout = null;
 
 function createHistoryCardHTML(entry) {
     const { id, article, durationSecs, completed, isShortCompleted, watchedAt } = entry;
@@ -92,6 +91,20 @@ export function renderWatchHistoryView() {
         clearBtn.style.display = fullHistory.length > 0 ? 'inline-flex' : 'none';
     }
 
+    const totalAll = fullHistory.length;
+    const totalCompleted = fullHistory.filter((entry) => Boolean(entry.completed)).length;
+    const totalInProgress = totalAll - totalCompleted;
+
+    const filterCounts = {
+        all: `All (${totalAll})`,
+        in_progress: `In Progress (${totalInProgress})`,
+        completed: `Completed (${totalCompleted})`
+    };
+    document.querySelectorAll('#history-view .history-filter-btn').forEach((btn) => {
+        const key = btn.dataset.historyFilter;
+        if (filterCounts[key]) btn.textContent = filterCounts[key];
+    });
+
     const filtered = fullHistory.filter((entry) => {
         if (activeHistoryFilter === 'completed' && !entry.completed) return false;
         if (activeHistoryFilter === 'in_progress' && entry.completed) return false;
@@ -105,7 +118,10 @@ export function renderWatchHistoryView() {
     });
 
     if (countEl) {
-        countEl.textContent = fullHistory.length === 1 ? '1 episode' : `${fullHistory.length} episodes`;
+        const countWord = totalAll === 1 ? '1 episode' : `${totalAll} episodes`;
+        countEl.textContent = totalAll > 0
+            ? `Resume right where you left off · ${countWord}`
+            : 'No watched episodes yet';
     }
 
     if (fullHistory.length === 0) {
@@ -152,26 +168,54 @@ export function initHistoryView({ onBrowseEpisodes } = {}) {
         });
     }
 
-    if (clearBtn) {
-        clearBtn.addEventListener('click', () => {
-            if (clearBtn.dataset.confirming !== 'true') {
-                clearBtn.dataset.confirming = 'true';
-                clearBtn.textContent = 'Confirm Clear All?';
-                if (clearConfirmTimeout) clearTimeout(clearConfirmTimeout);
-                clearConfirmTimeout = setTimeout(() => {
-                    clearBtn.dataset.confirming = 'false';
-                    clearBtn.textContent = 'Clear History';
-                }, 4000);
-                return;
+    const clearModal = document.getElementById('clear-history-modal');
+    const clearModalDesc = document.getElementById('clear-history-modal-desc');
+    const clearCancelBtn = document.getElementById('clear-history-cancel-btn');
+    const clearConfirmBtn = document.getElementById('clear-history-confirm-btn');
+
+    function closeClearHistoryModal() {
+        if (!clearModal) return;
+        clearModal.classList.remove('is-active');
+        clearModal.setAttribute('aria-hidden', 'true');
+        setTimeout(() => {
+            if (!clearModal.classList.contains('is-active')) {
+                clearModal.style.display = 'none';
             }
-            if (clearConfirmTimeout) clearTimeout(clearConfirmTimeout);
-            clearBtn.dataset.confirming = 'false';
-            clearBtn.textContent = 'Clear History';
-            clearWatchHistory();
-            renderWatchHistoryView();
-            showCustomToast('Watch history cleared.', 'success');
-        });
+        }, 180);
     }
+
+    function openClearHistoryModal() {
+        if (!clearModal) return;
+        const count = getWatchHistory().length;
+        if (clearModalDesc) {
+            const epText = count === 1 ? '1 episode' : `${count} episodes`;
+            clearModalDesc.textContent = `Are you sure you want to remove all ${epText} from your Watch History? Your leaderboard rank and total watch stats will stay safe.`;
+        }
+        clearModal.style.display = 'flex';
+        void clearModal.offsetWidth;
+        clearModal.classList.add('is-active');
+        clearModal.setAttribute('aria-hidden', 'false');
+        setTimeout(() => clearCancelBtn?.focus(), 40);
+    }
+
+    if (clearBtn) {
+        clearBtn.addEventListener('click', openClearHistoryModal);
+    }
+    clearCancelBtn?.addEventListener('click', closeClearHistoryModal);
+    clearModal?.addEventListener('click', (e) => {
+        if (e.target === clearModal) closeClearHistoryModal();
+    });
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && clearModal?.classList.contains('is-active')) {
+            closeClearHistoryModal();
+        }
+    });
+    clearConfirmBtn?.addEventListener('click', () => {
+        clearWatchHistory();
+        closeClearHistoryModal();
+        renderWatchHistoryView();
+        showCustomToast('Watch history cleared.', 'success');
+    });
 
     if (listEl) {
         listEl.addEventListener('click', (e) => {
