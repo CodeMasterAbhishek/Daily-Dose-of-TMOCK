@@ -746,6 +746,12 @@ def main():
     except Exception as e:
         print(f"[WARN] Could not update total users count: {e}")
 
+    try:
+        from sync_storylines_csv import sync_storylines
+        sync_storylines()
+    except Exception as e:
+        print(f"[WARN] Could not sync storylines CSV: {e}")
+
 
 if __name__ == "__main__":
     main()
