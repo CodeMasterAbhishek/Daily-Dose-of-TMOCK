@@ -1,7 +1,7 @@
 /**
  * Episodes and Storylines grid rendering and card availability badge updates.
  */
-import { attachImageFallbackHandler, EPISODE_FALLBACK_THUMB, escapeHTML, parseDurationSeconds } from './utils.js?v=53';
+import { attachImageFallbackHandler, EPISODE_FALLBACK_THUMB, escapeHTML, parseDurationSeconds } from './utils.js?v=54';
 import {
     getArticleByEpNumber,
     getArticleById,
@@ -12,7 +12,7 @@ import {
     getTimestamps,
     isEpisodeSaved,
     toggleSaveEpisode
-} from './storage.js?v=53';
+} from './storage.js?v=54';
 
 let feedHooks = {
     onCardObserve: null,
@@ -291,7 +291,7 @@ export function renderStorylinesGrid(storylines, containerId) {
         card.innerHTML = `
             <div class="card-img-wrap">
                 <img src="${escapeHTML(coverImg)}" alt="${escapeHTML(arc.title)}" loading="lazy" class="card-img">
-                <span class="card-duration-badge" style="background: rgba(15,23,42,0.85); font-weight: 800;">${arc.totalEpisodes} EPISODES</span>
+                <span class="card-duration-badge" style="background: rgba(0,0,0,0.85); font-weight: 800;">${arc.totalEpisodes} EPISODES</span>
             </div>
             <div class="card-content">
                 <div class="card-meta" style="display: flex; align-items: center; justify-content: space-between;">

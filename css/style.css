@@ -2470,33 +2470,45 @@ a:focus-visible {
 .yt-playlist-sidebar {
   position: sticky;
   top: 84px;
-  max-height: calc(100vh - 100px);
-  overflow-y: auto;
-  scrollbar-width: thin;
+  height: calc(100vh - 104px);
+  min-height: 580px;
 }
 
 @media (max-width: 960px) {
   .yt-playlist-sidebar {
     position: static;
-    max-height: none;
-    overflow-y: visible;
+    height: auto;
+    min-height: auto;
   }
 }
 
 .yt-playlist-sidebar__inner {
-  background: var(--bg-secondary);
+  height: 100%;
+  min-height: 580px;
+  background: linear-gradient(180deg, #FAFAFA 0%, #FFFFFF 100%);
   border: 1px solid var(--border-color);
   border-radius: 20px;
   padding: 24px;
-  box-shadow: 0 12px 32px -8px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 10px 30px -5px rgba(0, 0, 0, 0.08);
   display: flex;
   flex-direction: column;
   gap: 16px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+@media (max-width: 960px) {
+  .yt-playlist-sidebar__inner {
+    height: auto;
+    min-height: auto;
+    overflow-y: visible;
+  }
 }
 
 [data-theme="dark"] .yt-playlist-sidebar__inner {
-  background: linear-gradient(180deg, rgba(30, 41, 59, 0.7) 0%, rgba(15, 23, 42, 0.85) 100%);
-  border-color: rgba(255, 255, 255, 0.08);
+  background: linear-gradient(180deg, #181818 0%, #111111 50%, #0a0a0a 100%);
+  border-color: rgba(255, 255, 255, 0.1);
+  box-shadow: 0 16px 40px -10px rgba(0, 0, 0, 0.75);
 }
 
 .yt-playlist-cover-wrap {
@@ -2520,8 +2532,8 @@ a:focus-visible {
   position: absolute;
   bottom: 10px;
   right: 10px;
-  background: rgba(15, 23, 42, 0.88);
-  backdrop-filter: blur(4px);
+  background: rgba(0, 0, 0, 0.85);
+  backdrop-filter: blur(6px);
   color: #fff;
   font-size: 11px;
   font-weight: 800;
@@ -2550,7 +2562,7 @@ a:focus-visible {
   height: 56px;
   border-radius: 50%;
   background: #ffffff;
-  color: #0f172a;
+  color: #000000;
   border: none;
   cursor: pointer;
   display: flex;
@@ -2615,7 +2627,7 @@ a:focus-visible {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: 7px;
   font-family: inherit;
   font-size: 13px;
   font-weight: 700;
@@ -2632,12 +2644,34 @@ a:focus-visible {
 
 .yt-action-btn--primary {
   background: #ffffff;
-  color: #0f172a;
+  color: #000000;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.2);
 }
 
 [data-theme="light"] .yt-action-btn--primary {
-  background: #0f172a;
+  background: #000000;
   color: #ffffff;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.12);
+}
+
+.yt-action-btn--ghost {
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--text-primary);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+[data-theme="light"] .yt-action-btn--ghost {
+  background: rgba(0, 0, 0, 0.05);
+  color: var(--text-primary);
+  border: 1px solid rgba(0, 0, 0, 0.08);
+}
+
+.yt-action-btn--ghost:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+[data-theme="light"] .yt-action-btn--ghost:hover {
+  background: rgba(0, 0, 0, 0.09);
 }
 
 .yt-action-btn--secondary {
@@ -2662,13 +2696,18 @@ a:focus-visible {
 }
 
 .yt-playlist-desc-box {
-  background: rgba(0, 0, 0, 0.12);
-  border: 1px solid var(--border-color);
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 12px;
-  padding: 12px 14px;
-  font-size: 12.5px;
-  line-height: 1.5;
+  padding: 14px 16px;
+  font-size: 13px;
+  line-height: 1.55;
   color: var(--text-secondary);
+}
+
+[data-theme="light"] .yt-playlist-desc-box {
+  background: rgba(0, 0, 0, 0.03);
+  border-color: rgba(0, 0, 0, 0.06);
 }
 
 .yt-playlist-desc-text {
@@ -2709,21 +2748,35 @@ a:focus-visible {
 }
 
 .yt-back-to-storylines-btn {
-  background: none;
+  margin-top: auto;
+  background: rgba(255, 255, 255, 0.06);
   border: 1px solid var(--border-color);
   color: var(--text-secondary);
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 700;
-  padding: 8px 14px;
-  border-radius: 8px;
+  padding: 10px 16px;
+  border-radius: 9999px;
   cursor: pointer;
   text-align: center;
   transition: all 0.15s ease;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+[data-theme="light"] .yt-back-to-storylines-btn {
+  background: rgba(0, 0, 0, 0.04);
 }
 
 .yt-back-to-storylines-btn:hover {
   color: var(--text-primary);
   border-color: var(--text-primary);
+  background: rgba(255, 255, 255, 0.12);
+}
+
+[data-theme="light"] .yt-back-to-storylines-btn:hover {
+  background: rgba(0, 0, 0, 0.08);
 }
 
 /* Episodes List (Right Side) */

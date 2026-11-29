@@ -6,21 +6,21 @@ import {
     fetchEpisodeComments,
     postEpisodeComment,
     toggleCommentLike
-} from './supabase.js?v=53';
+} from './supabase.js?v=54';
 import {
     getSelectedAvatarId,
     normalizeAvatarId,
     renderAvatarBadgeHTML,
     renderAvatarPickerHTML
-} from './avatars.js?v=53';
-import { getCurrentCommentHandle } from './storage.js?v=53';
+} from './avatars.js?v=54';
+import { getCurrentCommentHandle } from './storage.js?v=54';
 import {
     escapeHTML,
     formatCompactCount,
     formatRelativeTime,
     formatTimestampShort,
     showCustomToast
-} from './utils.js?v=53';
+} from './utils.js?v=54';
 
 let getCurrentArticleFn = () => null;
 let getCurrentSecondsFn = () => 0;

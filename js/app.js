@@ -1,8 +1,9 @@
-import { fetchNewsData, fetchStorylines } from './api.js?v=53';
-import { refreshAllRenderedCards, renderArticles, renderStorylinesGrid } from './feed.js?v=53';
-import { initHistoryView, renderWatchHistoryView } from './history.js?v=53';
-import { initPlayer, playEpisodeByParam } from './player.js?v=53';
-import { initNamePromptModal, registerProfileHooks, updateFanDashboard } from './profile.js?v=53';
+import { fetchNewsData, fetchStorylines } from './api.js?v=54';
+import { refreshAllRenderedCards, renderArticles, renderStorylinesGrid } from './feed.js?v=54';
+import { initHistoryView, renderWatchHistoryView } from './history.js?v=54';
+import { initPlayer, playEpisodeByParam } from './player.js?v=54';
+import { initNamePromptModal, registerProfileHooks, updateFanDashboard } from './profile.js?v=54';
+import { openStorylineShare } from './share.js?v=54';
 import {
     getArticleByEpNumber,
     getCompletedWatchedList,
@@ -14,7 +15,7 @@ import {
     registerMasterStorylines,
     removeWatchHistoryItem,
     toggleSaveEpisode
-} from './storage.js?v=53';
+} from './storage.js?v=54';
 import {
     attachImageFallbackHandler,
     EPISODE_FALLBACK_THUMB,
@@ -22,7 +23,7 @@ import {
     formatTimestampShort,
     parseDurationSeconds,
     showCustomToast
-} from './utils.js?v=53';
+} from './utils.js?v=54';
 
 // Setup current year in footer
 const yearEl = document.getElementById('year');
@@ -307,35 +308,32 @@ function renderStorylinePlaylistView(arc) {
     const descText = document.getElementById('yt-pl-description');
     const descToggle = document.getElementById('yt-pl-desc-toggle');
     if (descContainer && descText) {
-        if (arc.description && arc.description.trim()) {
-            descContainer.style.display = 'block';
-            const fullDesc = arc.description.trim();
-            const isLong = fullDesc.length > 170;
-            if (isLong) {
-                descText.textContent = fullDesc.slice(0, 160) + '...';
-                if (descToggle) {
-                    descToggle.style.display = 'block';
-                    descToggle.textContent = 'Show more';
-                    descToggle.dataset.expanded = 'false';
-                    descToggle.onclick = () => {
-                        const expanded = descToggle.dataset.expanded === 'true';
-                        if (expanded) {
-                            descText.textContent = fullDesc.slice(0, 160) + '...';
-                            descToggle.textContent = 'Show more';
-                            descToggle.dataset.expanded = 'false';
-                        } else {
-                            descText.textContent = fullDesc;
-                            descToggle.textContent = 'Show less';
-                            descToggle.dataset.expanded = 'true';
-                        }
-                    };
-                }
-            } else {
-                descText.textContent = fullDesc;
-                if (descToggle) descToggle.style.display = 'none';
+        descContainer.style.display = 'block';
+        const rawDesc = (arc.description && arc.description.trim()) || '';
+        const fullDesc = rawDesc || `Follow the complete storyline arc of "${arc.title}" from Episode ${arc.startEp} to Episode ${arc.endEp} of Taarak Mehta Ka Ooltah Chashmah.`;
+        const isLong = fullDesc.length > 180;
+        if (isLong) {
+            descText.textContent = fullDesc.slice(0, 160) + '...';
+            if (descToggle) {
+                descToggle.style.display = 'inline-block';
+                descToggle.textContent = 'Show more';
+                descToggle.dataset.expanded = 'false';
+                descToggle.onclick = () => {
+                    const expanded = descToggle.dataset.expanded === 'true';
+                    if (expanded) {
+                        descText.textContent = fullDesc.slice(0, 160) + '...';
+                        descToggle.textContent = 'Show more';
+                        descToggle.dataset.expanded = 'false';
+                    } else {
+                        descText.textContent = fullDesc;
+                        descToggle.textContent = 'Show less';
+                        descToggle.dataset.expanded = 'true';
+                    }
+                };
             }
         } else {
-            descContainer.style.display = 'none';
+            descText.textContent = fullDesc;
+            if (descToggle) descToggle.style.display = 'none';
         }
     }
 
@@ -628,22 +626,7 @@ function initStorylinePlaylistControls() {
 
     document.getElementById('yt-pl-share-btn')?.addEventListener('click', () => {
         if (!activeStorylineArc) return;
-        const shareUrl = new URL(window.location.origin + window.location.pathname);
-        shareUrl.searchParams.set('arc', activeStorylineArc.id);
-        const fullUrl = shareUrl.toString();
-
-        const title = `${activeStorylineArc.title} - TMKOC Storyline Playlist`;
-        const text = `Watch ${activeStorylineArc.title} (${activeStorylineArc.totalEpisodes} episodes) on Daily Dose of TMKOC!`;
-
-        if (navigator.share && /mobile|android|iphone|ipad/i.test(navigator.userAgent)) {
-            navigator.share({ title, text, url: fullUrl }).catch(() => {});
-        } else {
-            navigator.clipboard.writeText(fullUrl).then(() => {
-                showCustomToast('Storyline playlist link copied to clipboard!', 'success');
-            }).catch(() => {
-                prompt('Copy storyline playlist link:', fullUrl);
-            });
-        }
+        openStorylineShare(activeStorylineArc);
     });
 
     document.getElementById('yt-pl-back-btn')?.addEventListener('click', () => {
