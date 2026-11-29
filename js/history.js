@@ -3,6 +3,7 @@
  */
 import {
     clearWatchHistory,
+    getEffectiveDurationInfo,
     getWatchHistory,
     removeWatchHistoryItem
 } from './storage.js?v=50';
@@ -42,6 +43,8 @@ function createHistoryCardHTML(entry) {
 
     const safeId = escapeHTML(id);
     const epHref = `?ep=${encodeURIComponent(article.epNumber)}`;
+    const durInfo = getEffectiveDurationInfo(article);
+    const badgeLabel = durInfo.isClip ? `${escapeHTML(durInfo.timeText)} (CLIP)` : escapeHTML(durInfo.timeText || '21:45');
 
     return `
         <article class="history-card" data-history-id="${safeId}">
@@ -50,7 +53,7 @@ function createHistoryCardHTML(entry) {
                 <span class="history-card__play-overlay" aria-hidden="true">
                     <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
                 </span>
-                <span class="card-duration-badge">${escapeHTML(article.durationText || '21:45')}</span>
+                <span class="card-duration-badge">${badgeLabel}</span>
                 ${progressPct > 0 ? `<div class="card-progress-container"><div class="card-progress-bar" style="width: ${progressPct}%;"></div></div>` : ''}
             </a>
             <div class="history-card__body">

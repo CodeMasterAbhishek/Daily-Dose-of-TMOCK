@@ -10,6 +10,7 @@ import sys
 import time
 import datetime
 import tempfile
+import urllib.request
 
 try:
     import scrapetube
@@ -329,6 +330,122 @@ def find_episode(ep_num: int, require_full: bool = False):
     return None
 
 
+# ───────────────────────────── Regional Geo-Restriction Refresh ─────────────────────────────
+
+AUDIENCE_COUNTRIES = {'IN', 'PK', 'BD', 'NP', 'LK', 'AE', 'GB', 'US', 'CA', 'AU'}
+
+def fetch_yt_region_meta(vid, cache=None):
+    """Fetch country availability and duration from YouTube's player endpoint."""
+    if not vid:
+        return None
+    if cache is not None and vid in cache:
+        return cache[vid]
+    try:
+        req = urllib.request.Request(
+            'https://www.youtube.com/youtubei/v1/player',
+            data=json.dumps({
+                'videoId': vid,
+                'context': {'client': {'clientName': 'WEB', 'clientVersion': '2.20240101.00.00'}}
+            }).encode('utf-8'),
+            headers={'Content-Type': 'application/json', 'Accept': 'application/json'}
+        )
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            data = json.loads(resp.read().decode('utf-8'))
+        vd = data.get('videoDetails', {})
+        mf = data.get('microformat', {}).get('playerMicroformatRenderer', {})
+        countries = set(mf.get('availableCountries') or [])
+        meta = {
+            'len': int(vd.get('lengthSeconds') or 0),
+            'countries': countries,
+        }
+    except Exception:
+        meta = None
+    if cache is not None:
+        cache[vid] = meta
+    return meta
+
+def refresh_regional_metadata(db, ep_nums=None):
+    """Update blockedIn, shortDurationSeconds, and yt_shorts order for recent or geo-tagged episodes."""
+    if ep_nums is None:
+        all_nums = sorted([int(k) for k in db.keys() if k.isdigit()])
+        if not all_nums:
+            return 0
+        max_ep = all_nums[-1]
+        target_set = set(range(max(1, max_ep - 34), max_ep + 1))
+        for k, val in db.items():
+            if k.isdigit() and val.get('blockedIn'):
+                target_set.add(int(k))
+        ep_nums = sorted(target_set)
+
+    yt_cache = {}
+    updated = 0
+    for ep_num in ep_nums:
+        ep_data = db.get(str(ep_num))
+        if not ep_data:
+            continue
+        full_vids = [ep_data.get('yt_main')] + list(ep_data.get('yt_backups') or [])
+        full_sets = []
+        for vid in full_vids:
+            meta = fetch_yt_region_meta(vid, yt_cache)
+            if meta and meta['countries']:
+                full_sets.append(meta['countries'])
+        if not full_sets:
+            continue
+
+        union_full = set().union(*full_sets)
+        blocked = sorted(AUDIENCE_COUNTRIES - union_full)
+        changed = False
+
+        if blocked:
+            blocked_set = set(blocked)
+            shorts = list(ep_data.get('yt_shorts') or [])
+            short_metas = [(s, fetch_yt_region_meta(s, yt_cache)) for s in shorts]
+
+            # Prefer clips playable in blocked audience countries (especially IN)
+            shorts_sorted = [
+                s for s, m in sorted(
+                    short_metas,
+                    key=lambda item: (
+                        0 if (item[1] and 'IN' in item[1]['countries']) else (1 if (item[1] and (item[1]['countries'] & blocked_set)) else 2),
+                        0 if item[1] and item[1]['len'] > 0 else 1,
+                    )
+                )
+            ]
+            if shorts_sorted != shorts:
+                ep_data['yt_shorts'] = shorts_sorted
+                changed = True
+
+            first_playable_len = 0
+            for s in shorts_sorted:
+                m = yt_cache.get(s)
+                if m and m['len'] > 0 and (m['countries'] & blocked_set):
+                    first_playable_len = m['len']
+                    break
+            if first_playable_len <= 0 and short_metas:
+                for _, m in short_metas:
+                    if m and m['len'] > 0:
+                        first_playable_len = m['len']
+                        break
+
+            if ep_data.get('blockedIn') != blocked:
+                ep_data['blockedIn'] = blocked
+                changed = True
+            if first_playable_len > 0 and ep_data.get('shortDurationSeconds') != first_playable_len:
+                ep_data['shortDurationSeconds'] = first_playable_len
+                changed = True
+        else:
+            if 'blockedIn' in ep_data:
+                ep_data.pop('blockedIn', None)
+                changed = True
+            if 'shortDurationSeconds' in ep_data:
+                ep_data.pop('shortDurationSeconds', None)
+                changed = True
+
+        if changed:
+            updated += 1
+    return updated
+
+
 # ───────────────────────────── Upgrade Scan ─────────────────────────────
 
 def upgrade_existing_episodes(db, upgraded_details):
@@ -538,8 +655,13 @@ def main():
             print(f"[UP TO DATE] Ep {next_ep} is not available on YouTube yet.")
             break
 
+    # 3. Refresh regional geo-restriction metadata for recent & geo-tagged episodes
+    geo_updated = refresh_regional_metadata(db)
+    if geo_updated > 0:
+        print(f"Updated regional geo-block metadata for {geo_updated} recent episode(s).")
+
     # Save JSON database
-    if upgraded_count > 0 or episodes_added > 0:
+    if upgraded_count > 0 or episodes_added > 0 or geo_updated > 0:
         save_db(db)
         print(f"\nSaved {len(db)} episodes to {JSON_DB_FILE}")
 

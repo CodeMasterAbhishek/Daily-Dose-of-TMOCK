@@ -3,12 +3,12 @@
  */
 import { attachImageFallbackHandler, EPISODE_FALLBACK_THUMB, escapeHTML, parseDurationSeconds } from './utils.js?v=50';
 import {
-    getArticleAvailabilityState,
     getArticleByEpNumber,
     getArticleById,
     getCheckerCache,
     getCompletedShortsList,
     getCompletedWatchedList,
+    getEffectiveDurationInfo,
     getTimestamps
 } from './storage.js?v=50';
 
@@ -25,15 +25,12 @@ export function registerFeedHooks(hooks) {
 
 const ULTRA_SHORT_THRESHOLD_SECS = 300;
 
-export function getDurationBadgeHTML(article, isFallbackShort = false) {
-    const durText = article.durationText || '21:45';
-    const secs = parseDurationSeconds(durText, 1260);
-    const isShort = isFallbackShort || (secs > 0 && secs < ULTRA_SHORT_THRESHOLD_SECS);
-    if (isShort) {
-        const displayTime = (isFallbackShort && secs >= ULTRA_SHORT_THRESHOLD_SECS) ? '10:00' : durText;
-        return `${displayTime} <span style="font-size: 8px; opacity: 0.8; margin-left: 2px;">(SHORT)</span>`;
+export function getDurationBadgeHTML(article, cache = getCheckerCache()) {
+    const info = getEffectiveDurationInfo(article, cache);
+    if (info.isClip) {
+        return `${info.timeText} <span style="font-size: 8px; opacity: 0.85; margin-left: 2px;">(CLIP)</span>`;
     }
-    return durText;
+    return info.timeText;
 }
 
 export function updateCardElementStatus(article) {
@@ -41,11 +38,11 @@ export function updateCardElementStatus(article) {
     try {
         const card = document.querySelector(`.card[data-id="${article.id}"]`);
         if (!card) return;
-        const { allUnavailable, isFallbackShort } = getArticleAvailabilityState(article);
-        card.classList.toggle('ep-unavailable', allUnavailable);
+        const info = getEffectiveDurationInfo(article);
+        card.classList.toggle('ep-unavailable', info.allUnavailable);
         const durationBadge = card.querySelector('.card-duration-badge');
         if (durationBadge) {
-            durationBadge.innerHTML = getDurationBadgeHTML(article, isFallbackShort) || '21:45';
+            durationBadge.innerHTML = getDurationBadgeHTML(article) || '21:45';
         }
     } catch (e) {}
 }
@@ -57,11 +54,11 @@ export function refreshAllRenderedCards() {
             const id = card.getAttribute('data-id');
             const article = getArticleById(id);
             if (!article) return;
-            const { allUnavailable, isFallbackShort } = getArticleAvailabilityState(article, cache);
-            card.classList.toggle('ep-unavailable', allUnavailable);
+            const info = getEffectiveDurationInfo(article, cache);
+            card.classList.toggle('ep-unavailable', info.allUnavailable);
             const durationBadge = card.querySelector('.card-duration-badge');
             if (durationBadge) {
-                durationBadge.innerHTML = getDurationBadgeHTML(article, isFallbackShort) || '21:45';
+                durationBadge.innerHTML = getDurationBadgeHTML(article, cache) || '21:45';
             }
         });
     } catch (e) {}
@@ -69,7 +66,9 @@ export function refreshAllRenderedCards() {
 
 function createCardHTML(article, context = null) {
     const imageUrl = article.image;
-    const epSecs = parseDurationSeconds(article.durationText, 1260);
+    const cache = context ? context.cache : getCheckerCache();
+    const durInfo = getEffectiveDurationInfo(article, cache);
+    const epSecs = durInfo.secs || parseDurationSeconds(article.durationText, 1260);
     const isCurrentEpShort = epSecs > 0 && epSecs < ULTRA_SHORT_THRESHOLD_SECS;
 
     let readClass = '';
@@ -82,10 +81,8 @@ function createCardHTML(article, context = null) {
         readClass = isCurrentEpShort ? 'watched-clip-article' : 'clip-watched-upgrade-article';
     }
 
-    const cache = context ? context.cache : getCheckerCache();
-    const { allUnavailable, isFallbackShort } = getArticleAvailabilityState(article, cache);
-    const unavailableClass = allUnavailable ? 'ep-unavailable' : '';
-    const displayDuration = getDurationBadgeHTML(article, isFallbackShort);
+    const unavailableClass = durInfo.allUnavailable ? 'ep-unavailable' : '';
+    const displayDuration = getDurationBadgeHTML(article, cache);
 
     const timestamps = context ? context.timestamps : getTimestamps();
     let savedTimeSec = timestamps[article.id] || 0;

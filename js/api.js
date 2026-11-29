@@ -141,6 +141,8 @@ export async function fetchNewsData() {
                 endTime: data.endTime || null,
                 robustFallbacks: data.yt_backups || [],
                 robustShorts: data.yt_shorts || [],
+                blockedIn: Array.isArray(data.blockedIn) ? data.blockedIn : [],
+                shortDurationSeconds: Number(data.shortDurationSeconds) || 0,
                 image: image,
                 airDate: airDate,
                 durationText: formatTime(data.durationSeconds),

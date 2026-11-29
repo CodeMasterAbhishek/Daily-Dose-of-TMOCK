@@ -2,6 +2,9 @@
  * Client-side persistence, watch progress tracking, geo/availability cache, and master catalog state.
  */
 import { fetchKnownDeadLinks } from './supabase.js?v=50';
+import { formatTimestampShort, parseDurationSeconds } from './utils.js?v=50';
+
+export const STORAGE_COUNTRY = 'tmkoc_user_country';
 
 export const STORAGE_COMPLETED = 'tmkoc_completed_watched_eps';
 export const STORAGE_COMPLETED_SHORTS = 'tmkoc_completed_shorts';
@@ -420,12 +423,37 @@ export function getCheckerCache() {
     }
 }
 
-export function setCheckerCache(videoId, isUnavailable) {
+export function getUserCountryCode() {
+    try {
+        const stored = (localStorage.getItem(STORAGE_COUNTRY) || '').trim().toUpperCase();
+        if (/^[A-Z]{2}$/.test(stored)) return stored;
+    } catch (e) {}
+    try {
+        const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+        if (tz === 'Asia/Kolkata' || tz === 'Asia/Calcutta') return 'IN';
+    } catch (e) {}
+    return '';
+}
+
+export function isBlockedInUserCountry(article, countryCode = getUserCountryCode()) {
+    return Boolean(
+        article &&
+        countryCode &&
+        Array.isArray(article.blockedIn) &&
+        article.blockedIn.includes(countryCode)
+    );
+}
+
+export function setCheckerCache(videoId, isUnavailable, durationSeconds = null) {
     if (!videoId) return;
     try {
         const cache = getCheckerCache();
+        const prev = cache[videoId] || {};
+        const parsedDur = Number(durationSeconds);
+        const validDur = Number.isFinite(parsedDur) && parsedDur > 0 ? Math.floor(parsedDur) : (prev.durationSeconds || 0);
         cache[videoId] = {
-            isUnavailable,
+            isUnavailable: Boolean(isUnavailable),
+            ...(validDur > 0 ? { durationSeconds: validDur } : {}),
             timestamp: Date.now()
         };
         memoryCheckerCache = cache;
@@ -461,46 +489,103 @@ export function getEpisodeCandidates(article) {
     return list;
 }
 
-export function getArticleAvailabilityState(article, cache = getCheckerCache()) {
+export function getArticleAvailabilityState(article, cache = getCheckerCache(), countryCode = getUserCountryCode()) {
     const candidates = getEpisodeCandidates(article);
     if (candidates.length === 0) {
-        return { allUnavailable: false, isFallbackShort: false };
+        return { allUnavailable: false, isFallbackShort: false, blockedByCountry: false, shortDurationSeconds: 0 };
     }
-    const hasPlayableFull = candidates.some((c) => c.tier !== 'short' && !isVideoKnownUnavailable(c.videoId, cache));
-    const hasPlayableShort = candidates.some((c) => c.tier === 'short' && !isVideoKnownUnavailable(c.videoId, cache));
+    const blockedFullByCountry = isBlockedInUserCountry(article, countryCode);
+    const hasPlayableFull = !blockedFullByCountry && candidates.some((c) => c.tier !== 'short' && !isVideoKnownUnavailable(c.videoId, cache));
+    const playableShort = candidates.find((c) => c.tier === 'short' && !isVideoKnownUnavailable(c.videoId, cache));
+    const hasPlayableShort = Boolean(playableShort);
+    const cachedShortDur = playableShort && cache[playableShort.videoId]?.durationSeconds ? Number(cache[playableShort.videoId].durationSeconds) : 0;
+    const shortDurationSeconds = cachedShortDur > 0 ? cachedShortDur : (Number(article.shortDurationSeconds) || 0);
     return {
         allUnavailable: !hasPlayableFull && !hasPlayableShort,
-        isFallbackShort: !hasPlayableFull && hasPlayableShort
+        isFallbackShort: !hasPlayableFull && hasPlayableShort,
+        blockedByCountry: blockedFullByCountry && !hasPlayableFull && hasPlayableShort,
+        shortDurationSeconds
+    };
+}
+
+export function getEffectiveDurationInfo(article, cache = getCheckerCache(), countryCode = getUserCountryCode()) {
+    const durText = (article && article.durationText) || '21:45';
+    const fullSecs = parseDurationSeconds(durText, 1260);
+    const avail = getArticleAvailabilityState(article, cache, countryCode);
+
+    if (avail.isFallbackShort) {
+        const clipSecs = avail.shortDurationSeconds > 0 ? avail.shortDurationSeconds : (fullSecs < 300 ? fullSecs : 0);
+        return {
+            timeText: clipSecs > 0 ? formatTimestampShort(clipSecs) : '~10:00',
+            secs: clipSecs > 0 ? clipSecs : 600,
+            isClip: true,
+            allUnavailable: avail.allUnavailable,
+            blockedByCountry: avail.blockedByCountry
+        };
+    }
+
+    const isShortFull = fullSecs > 0 && fullSecs < 300;
+    return {
+        timeText: durText,
+        secs: fullSecs,
+        isClip: isShortFull,
+        allUnavailable: avail.allUnavailable,
+        blockedByCountry: false
     };
 }
 
 export async function initializeIpCache() {
-    const ipFetchPromise = (async () => {
-        const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-        const timer = controller ? setTimeout(() => controller.abort(), 2000) : null;
-        try {
-            const res = await fetch('https://api.ipify.org?format=json', controller ? { signal: controller.signal } : undefined);
-            const data = await res.json();
-            const encoder = new TextEncoder();
-            const hashBuffer = await crypto.subtle.digest('SHA-256', encoder.encode(data.ip));
-            const hashArray = Array.from(new Uint8Array(hashBuffer));
-            const ipHash = hashArray.map((b) => b.toString(16).padStart(2, '0')).join('');
+    const geoFetchPromise = (async () => {
+        const endpoints = [
+            'https://api.country.is/',
+            'https://get.geojs.io/v1/ip/country.json',
+            'https://api.ipify.org?format=json'
+        ];
+        for (const ep of endpoints) {
+            const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+            const timer = controller ? setTimeout(() => controller.abort(), 2200) : null;
+            try {
+                const res = await fetch(ep, controller ? { signal: controller.signal } : undefined);
+                if (!res.ok) continue;
+                const data = await res.json();
+                const country = String(data.country || '').trim().toUpperCase();
+                let changedRegion = false;
 
-            const lastHash = localStorage.getItem('tmkoc_last_ip_hash');
-            if (lastHash && lastHash !== ipHash) {
-                localStorage.removeItem('tmkoc_checker_cache');
-                memoryCheckerCache = null;
+                if (/^[A-Z]{2}$/.test(country)) {
+                    const prevCountry = localStorage.getItem(STORAGE_COUNTRY);
+                    if (prevCountry && prevCountry !== country) {
+                        changedRegion = true;
+                    }
+                    localStorage.setItem(STORAGE_COUNTRY, country);
+                }
+
+                if (data.ip) {
+                    const encoder = new TextEncoder();
+                    const hashBuffer = await crypto.subtle.digest('SHA-256', encoder.encode(String(data.ip)));
+                    const hashArray = Array.from(new Uint8Array(hashBuffer));
+                    const ipHash = hashArray.map((b) => b.toString(16).padStart(2, '0')).join('');
+                    const lastHash = localStorage.getItem('tmkoc_last_ip_hash');
+                    if (lastHash && lastHash !== ipHash) {
+                        changedRegion = true;
+                    }
+                    localStorage.setItem('tmkoc_last_ip_hash', ipHash);
+                    localStorage.removeItem('tmkoc_last_ip');
+                }
+
+                if (changedRegion) {
+                    localStorage.removeItem('tmkoc_checker_cache');
+                    memoryCheckerCache = null;
+                }
+                return;
+            } catch (e) {
+            } finally {
+                if (timer) clearTimeout(timer);
             }
-            localStorage.setItem('tmkoc_last_ip_hash', ipHash);
-            localStorage.removeItem('tmkoc_last_ip');
-        } catch (e) {
-        } finally {
-            if (timer) clearTimeout(timer);
         }
     })();
 
     const deadLinksPromise = fetchKnownDeadLinks().catch(() => []);
-    const [, deadVideoIds] = await Promise.all([ipFetchPromise, deadLinksPromise]);
+    const [, deadVideoIds] = await Promise.all([geoFetchPromise, deadLinksPromise]);
 
     try {
         if (deadVideoIds && deadVideoIds.length > 0) {

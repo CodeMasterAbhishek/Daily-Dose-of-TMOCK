@@ -26,13 +26,12 @@ import {
     getCurrentCommentHandle,
     getExactWatchSeconds,
     getFanLevel,
-    getRecentActivity,
     getStreakData,
     getTimestamps,
     STORAGE_CUSTOM_NAME_SET,
     STORAGE_HANDLE
 } from './storage.js?v=50';
-import { escapeHTML, formatWatchTime, getRelativeTime, showCustomToast } from './utils.js?v=50';
+import { escapeHTML, formatWatchTime, showCustomToast } from './utils.js?v=50';
 
 let isWatchViewOpenFn = () => false;
 
@@ -538,48 +537,6 @@ export async function updateFanDashboard() {
     if (qsWatchTime) qsWatchTime.textContent = formatWatchTime(decimalHours);
     if (qsStreak) qsStreak.textContent = `${currentStreak} days`;
     if (qsLevel) qsLevel.textContent = level.title;
-
-    const activityEl = document.getElementById('activity-list');
-    if (activityEl) {
-        const activities = getRecentActivity(5);
-        if (activities.length === 0) {
-            activityEl.innerHTML = '<div class="activity-empty">No activity yet. Watch an episode to get started!</div>';
-        } else {
-            activityEl.innerHTML = activities.map((a) => {
-                const icon = a.type === 'streak'
-                    ? '<span style="font-size: 16px;">🔥</span>'
-                    : a.type === 'level'
-                        ? '<span style="font-size: 16px;">⭐</span>'
-                        : '<span style="font-size: 16px;">▶️</span>';
-                let watchText = `Watched ${a.title}`;
-                if (a.type === 'watch' && a.duration) {
-                    const dur = parseInt(a.duration, 10);
-                    if (dur > 0) {
-                        const m = Math.floor(dur / 60);
-                        const s = dur % 60;
-                        watchText += m > 0 ? ` (${m}m ${s}s)` : ` (${s}s)`;
-                    }
-                }
-                const label = a.type === 'watch'
-                    ? watchText
-                    : a.type === 'streak'
-                        ? 'Streak continued'
-                        : a.type === 'level'
-                            ? `Reached: ${a.title}`
-                            : a.title;
-                const sub = a.type === 'streak' ? a.title : getRelativeTime(a.date);
-                return `
-                    <div class="activity-item">
-                        <div class="activity-icon" style="background: transparent; display: flex; justify-content: center; align-items: center;">${icon}</div>
-                        <div class="activity-info">
-                            <div class="activity-label">${escapeHTML(label)}</div>
-                            <div class="activity-time">${escapeHTML(sub)}</div>
-                        </div>
-                    </div>
-                `;
-            }).join('');
-        }
-    }
 
     await syncCurrentUserStats();
     await renderLeaderboardList(savedHandle, watchedCount, decimalHours, level.title);

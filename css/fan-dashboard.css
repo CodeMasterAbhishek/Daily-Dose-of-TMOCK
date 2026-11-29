@@ -603,42 +603,6 @@
   color: var(--text-primary);
 }
 
-/* Activity Timeline */
-.activity-list {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.activity-item {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  padding: 10px 0;
-  border-bottom: 1px solid var(--border-color);
-}
-
-.activity-item:last-child { border-bottom: none; }
-
-.activity-icon {
-  width: 34px;
-  height: 34px;
-  border-radius: 10px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-
-.activity-icon--watch { background: rgba(129, 140, 248, 0.12); color: #818cf8; }
-.activity-icon--streak { background: rgba(239, 68, 68, 0.12); color: #ef4444; }
-.activity-icon--level { background: rgba(251, 191, 36, 0.12); color: #fbbf24; }
-
-.activity-info { min-width: 0; padding-top: 2px; }
-.activity-label { font-size: 13px; font-weight: 700; color: var(--text-primary); }
-.activity-time { font-size: 11px; font-weight: 600; color: var(--text-secondary); margin-top: 2px; }
-.activity-empty { font-size: 13px; color: var(--text-secondary); text-align: center; padding: 20px 0; opacity: 0.7; }
-
 /* ---- Entrance Animations ---- */
 .dash-animate {
   opacity: 0;

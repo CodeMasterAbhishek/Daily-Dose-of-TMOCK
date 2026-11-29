@@ -22,10 +22,13 @@ import {
     getCheckerCache,
     getCompletedShortsList,
     getCompletedWatchedList,
+    getEffectiveDurationInfo,
     getEpisodeCandidates,
     getExactWatchSeconds,
     getMasterArticlesList,
     getTimestamps,
+    getUserCountryCode,
+    isBlockedInUserCountry,
     isVideoKnownAvailable,
     isVideoKnownUnavailable,
     logActivity,
@@ -38,11 +41,11 @@ import {
     STORAGE_LAST_OPENED,
     STORAGE_TIMESTAMPS
 } from './storage.js?v=50';
-import { attachImageFallbackHandler, escapeHTML, parseDurationSeconds } from './utils.js?v=50';
+import { attachImageFallbackHandler, escapeHTML, formatTimestampShort, parseDurationSeconds } from './utils.js?v=50';
 
 const DEFAULT_PAGE_TITLE = document.title || 'Daily Dose of TMKOC | Taarak Mehta Ka Ooltah Chashmah';
-const PROBE_POOL_SIZE = 2;
-const MAX_LOW_PRIORITY_WORKERS = 1;
+const PROBE_POOL_SIZE = 3;
+const MAX_LOW_PRIORITY_WORKERS = 2;
 
 const probeWorkers = [];
 const highPriorityQueue = [];
@@ -269,7 +272,7 @@ function stopAllProbeWorkers() {
     }
 }
 
-function finishWorkerJob(worker, expectedToken, isUnavailable, persist) {
+function finishWorkerJob(worker, expectedToken, isUnavailable, persist, detectedDuration = 0) {
     if (worker.jobToken !== expectedToken || !worker.busy) return;
     const videoId = worker.currentVideoId;
     if (worker.timer) {
@@ -282,7 +285,7 @@ function finishWorkerJob(worker, expectedToken, isUnavailable, persist) {
 
     if (videoId) {
         if (persist) {
-            setCheckerCache(videoId, isUnavailable);
+            setCheckerCache(videoId, isUnavailable, isUnavailable ? 0 : detectedDuration);
         }
 
         const entry = inFlightProbes.get(videoId);
@@ -362,11 +365,15 @@ function runProbeOnWorker(worker, videoId, priority = 'low') {
                     onStateChange(event) {
                         if (!worker.busy || !worker.currentVideoId) return;
                         if (event.data === window.YT.PlayerState.PLAYING || event.data === window.YT.PlayerState.BUFFERING) {
+                            let probedDur = 0;
                             try {
                                 const vd = typeof worker.player.getVideoData === 'function' ? worker.player.getVideoData() : null;
                                 if (vd && vd.video_id && vd.video_id !== worker.currentVideoId) return;
+                                if (typeof worker.player.getDuration === 'function') {
+                                    probedDur = Math.floor(Number(worker.player.getDuration()) || 0);
+                                }
                             } catch (e) {}
-                            finishWorkerJob(worker, worker.jobToken, false, true);
+                            finishWorkerJob(worker, worker.jobToken, false, true, probedDur);
                         }
                     },
                     onError() {
@@ -502,7 +509,7 @@ function probeVideoId(videoId, priority = 'low') {
     if (priority === 'high') {
         highPriorityQueue.push(videoId);
     } else {
-        if (lowPriorityQueue.length >= 12) {
+        if (lowPriorityQueue.length >= 24) {
             const droppedId = lowPriorityQueue.shift();
             const droppedEntry = inFlightProbes.get(droppedId);
             if (droppedEntry) {
@@ -642,6 +649,8 @@ function startAutoplayCountdown(finishedArticle, activeSessionId) {
     }
 
     let remaining = AUTOPLAY_COUNTDOWN_SECONDS;
+    const upNextDur = getEffectiveDurationInfo(nextArticle);
+    const upNextBadgeDur = upNextDur.isClip ? `${upNextDur.timeText} (CLIP)` : upNextDur.timeText;
     const overlay = document.createElement('div');
     overlay.id = 'autoplay-countdown-overlay';
     overlay.className = 'yt-upnext-overlay';
@@ -653,7 +662,7 @@ function startAutoplayCountdown(finishedArticle, activeSessionId) {
             <div class="yt-upnext-ep">
                 <img src="${escapeHTML(nextArticle.image)}" alt="${escapeHTML(nextArticle.title)}" class="yt-upnext-thumb">
                 <div class="yt-upnext-info">
-                    <span class="yt-upnext-badge">EP ${nextArticle.epNumber} • ${escapeHTML(nextArticle.durationText || '21:45')}</span>
+                    <span class="yt-upnext-badge">EP ${nextArticle.epNumber} • ${escapeHTML(upNextBadgeDur || '21:45')}</span>
                     <div class="yt-upnext-title">${escapeHTML(nextArticle.title)}</div>
                 </div>
             </div>
@@ -818,19 +827,47 @@ function stopActiveWatchTracker() {
 
 // --- Main YouTube Player Lifecycle ---
 
-function getWarningBannerForTier(tier) {
+function getWarningBannerForTier(tier, article = currentModalArticle) {
     if (tier === 'backup') {
         return '⚠️ <strong>Note:</strong> Playing from an alternate source.';
     }
     if (tier === 'short') {
-        return '⚠️ <strong>Disclaimer:</strong> Full episode is unavailable in your country. Switched to short version.';
+        const cc = getUserCountryCode();
+        const regionLabel = cc === 'IN' ? 'India' : (cc || 'your country');
+        const info = article ? getEffectiveDurationInfo(article) : null;
+        const clipText = info && info.timeText && info.timeText !== '~10:00' ? ` (${info.timeText} clip)` : '';
+        return `⚠️ <strong>Region Notice:</strong> Full episode is geo-blocked in ${escapeHTML(regionLabel)}. Playing available clip${escapeHTML(clipText)}.`;
     }
     return '';
 }
 
-function getBestStartCandidate(candidates) {
+function syncWatchMetadataForCandidate(article, candidate, durationSecs = 0) {
+    if (!article || !currentModalArticle || currentModalArticle.id !== article.id) return;
+    const badgeEl = document.getElementById('clean-badge');
+    const descMetaEl = document.getElementById('watch-description-meta');
+    const isShort = Boolean(candidate && candidate.tier === 'short');
+    const info = getEffectiveDurationInfo(article);
+    const durStr = durationSecs > 0 ? formatTimestampShort(durationSecs) : info.timeText;
+
+    if (badgeEl) {
+        badgeEl.textContent = isShort ? `EP ${article.epNumber} • CLIP` : `EP ${article.epNumber}`;
+    }
+    if (descMetaEl) {
+        const durPart = isShort ? `${durStr} Clip` : (durStr || '21:45');
+        descMetaEl.textContent = `Episode ${article.epNumber}  •  ${article.category}  •  ${durPart}${article.airDate ? `  •  Aired ${article.airDate}` : ''}`;
+    }
+    if (isShort) {
+        setModalWarningBanner(getWarningBannerForTier('short', article));
+    }
+}
+
+function getBestStartCandidate(candidates, article = null) {
     if (!candidates || candidates.length === 0) return null;
     const cache = getCheckerCache();
+    if (isBlockedInUserCountry(article)) {
+        const firstPlayableShort = candidates.find((c) => c.tier === 'short' && !isVideoKnownUnavailable(c.videoId, cache));
+        if (firstPlayableShort) return firstPlayableShort;
+    }
     const confirmedBackupOrMain = candidates.find((c) => c.tier !== 'short' && isVideoKnownAvailable(c.videoId, cache));
     if (confirmedBackupOrMain && (candidates[0].videoId === confirmedBackupOrMain.videoId || isVideoKnownUnavailable(candidates[0].videoId, cache))) {
         return confirmedBackupOrMain;
@@ -1122,7 +1159,8 @@ function createMainPlayerEvents(playerToken) {
                 if (failedVideoId) {
                     setCheckerCache(failedVideoId, true);
                     updateCardElementStatus(currentArt);
-                    if ((failedTier === 'main' || failedTier === 'backup') && !reportedDeadVideoIds.has(failedVideoId)) {
+                    const knownGeoBlocked = isBlockedInUserCountry(currentArt);
+                    if (!knownGeoBlocked && (failedTier === 'main' || failedTier === 'backup') && !reportedDeadVideoIds.has(failedVideoId)) {
                         reportedDeadVideoIds.add(failedVideoId);
                         reportDeadLinkToCloud(currentArt.epNumber, failedVideoId).catch(() => {});
                     }
@@ -1133,7 +1171,7 @@ function createMainPlayerEvents(playerToken) {
                     sessionTriedVideoIds.add(nextCandidate.videoId);
                     currentActiveCandidate = nextCandidate;
                     currentPlayingVideoId = nextCandidate.videoId;
-                    setModalWarningBanner(getWarningBannerForTier(nextCandidate.tier));
+                    setModalWarningBanner(getWarningBannerForTier(nextCandidate.tier, currentArt));
 
                     const nextOpts = buildLoadOptions(nextCandidate, currentResumeSeconds, currentArt);
                     if (ytPlayer && typeof ytPlayer.loadVideoById === 'function') {
@@ -1170,10 +1208,17 @@ function createMainPlayerEvents(playerToken) {
                     clearTimeout(mainLoadingTimeout);
                     mainLoadingTimeout = null;
                 }
+                let actualDurSecs = 0;
+                try {
+                    if (typeof ytPlayer.getDuration === 'function') {
+                        actualDurSecs = Math.floor(Number(ytPlayer.getDuration()) || 0);
+                    }
+                } catch (e) {}
                 if (currentPlayingVideoId) {
-                    setCheckerCache(currentPlayingVideoId, false);
+                    setCheckerCache(currentPlayingVideoId, false, actualDurSecs);
                     updateCardElementStatus(currentArt);
                 }
+                syncWatchMetadataForCandidate(currentArt, currentActiveCandidate, actualDurSecs);
                 verifiedVideos.add(currentArt.id);
                 scheduleAdjacentPrecheck(currentArt, playbackSessionId);
                 drainProbeQueues();
@@ -1290,14 +1335,16 @@ function getWatchRecommendationGroups(article) {
 function createRecommendationCardHTML(art, context) {
     const isWatched = context.completedSet.has(art.id);
     const savedSec = context.timestamps[art.id] || 0;
-    const epSecs = parseDurationSeconds(art.durationText, 1260);
+    const durInfo = getEffectiveDurationInfo(art);
+    const epSecs = durInfo.secs || parseDurationSeconds(art.durationText, 1260);
     const progPct = savedSec > 0 ? Math.min(100, Math.round((savedSec / epSecs) * 100)) : 0;
+    const recDurLabel = durInfo.isClip ? `${durInfo.timeText} (CLIP)` : (durInfo.timeText || '21:45');
 
     return `
         <button type="button" class="yt-rec-card" data-rec-ep-id="${escapeHTML(art.id)}">
             <div class="yt-rec-thumb-wrap">
                 <img src="${escapeHTML(art.image)}" alt="${escapeHTML(art.title)}" loading="lazy" class="yt-rec-thumb">
-                <span class="yt-rec-dur">${escapeHTML(art.durationText || '21:45')}</span>
+                <span class="yt-rec-dur">${escapeHTML(recDurLabel)}</span>
                 ${isWatched ? '<span class="yt-rec-watched-tag">✓ Watched</span>' : ''}
                 ${progPct > 0 ? `<div class="yt-rec-prog-bar"><div class="yt-rec-prog-fill" style="width: ${progPct}%;"></div></div>` : ''}
             </div>
@@ -1467,15 +1514,19 @@ export function openCleanPlayer(article, options = {}) {
     let resumeSeconds = hasStartOverride ? overrideSecs : (timestamps[article.id] || 0);
 
     const candidates = getEpisodeCandidates(article);
-    const chosenCandidate = getBestStartCandidate(candidates);
+    const chosenCandidate = getBestStartCandidate(candidates, article);
+    syncWatchMetadataForCandidate(article, chosenCandidate);
 
     const completedShorts = getCompletedShortsList();
     const completedFull = getCompletedWatchedList();
     const bounds = getSegmentBounds(article);
     const startBase = bounds ? bounds.start : 0;
-    const epDurSecs = bounds ? bounds.duration : parseDurationSeconds(article.durationText, 1260);
-    const endLimit = bounds ? bounds.end : epDurSecs;
     const isChoosingFull = !chosenCandidate || chosenCandidate.tier !== 'short';
+    const effectiveClipSecs = !isChoosingFull ? (getEffectiveDurationInfo(article).secs || 600) : 0;
+    const epDurSecs = bounds
+        ? bounds.duration
+        : (effectiveClipSecs > 0 ? effectiveClipSecs : parseDurationSeconds(article.durationText, 1260));
+    const endLimit = bounds ? bounds.end : epDurSecs;
 
     if (!hasStartOverride && completedShorts.includes(article.id) && !completedFull.includes(article.id) && isChoosingFull && epDurSecs >= 300 && resumeSeconds <= 720) {
         resumeSeconds = startBase;
@@ -1485,7 +1536,7 @@ export function openCleanPlayer(article, options = {}) {
     const nearEndWindow = Math.min(20, Math.max(2, Math.floor(epDurSecs * 0.15)));
     const remainingFromResume = endLimit - resumeSeconds;
     const isNearEnd = epDurSecs > 0 && remainingFromResume <= nearEndWindow;
-    const isCompletedAutoplayRestart = Boolean(options.fromAutoplay) && completedFull.includes(article.id);
+    const isCompletedAutoplayRestart = Boolean(options.fromAutoplay) && (isChoosingFull ? completedFull.includes(article.id) : completedShorts.includes(article.id));
     if (!hasStartOverride && (isNearEnd || isCompletedAutoplayRestart)) {
         resumeSeconds = startBase;
     }
@@ -1533,7 +1584,7 @@ export function openCleanPlayer(article, options = {}) {
     }
 
     stopAllProbeWorkers();
-    setModalWarningBanner(chosenCandidate ? getWarningBannerForTier(chosenCandidate.tier) : '');
+    setModalWarningBanner(chosenCandidate ? getWarningBannerForTier(chosenCandidate.tier, article) : '');
 
     if (watchView && watchView.style.display === 'none') {
         watchView.style.display = 'block';

@@ -12,7 +12,7 @@
     <meta property="og:type" content="website">
     
     <!-- Security Headers -->
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://www.youtube.com https://www.youtube-nocookie.com https://s.ytimg.com; frame-src https://www.youtube-nocookie.com https://www.youtube.com; img-src 'self' https://img.youtube.com https://i.ytimg.com data:; media-src 'self' data:; connect-src 'self' https://api.ipify.org https://rxubsmawvuigofveqyza.supabase.co; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com;">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://www.youtube.com https://www.youtube-nocookie.com https://s.ytimg.com; frame-src https://www.youtube-nocookie.com https://www.youtube.com; img-src 'self' https://img.youtube.com https://i.ytimg.com data:; media-src 'self' data:; connect-src 'self' https://api.country.is https://get.geojs.io https://api.ipify.org https://rxubsmawvuigofveqyza.supabase.co; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com;">
     <meta name="referrer" content="strict-origin-when-cross-origin">
     
     <!-- Fonts & YouTube Preconnects -->
@@ -30,7 +30,7 @@
     <link rel="stylesheet" href="css/variables.css?v=1.0.3">
     <link rel="stylesheet" href="css/layout.css?v=1.0.5">
     <link rel="stylesheet" href="css/style.css?v=1.0.23">
-    <link rel="stylesheet" href="css/fan-dashboard.css?v=1.0.9">
+    <link rel="stylesheet" href="css/fan-dashboard.css?v=1.0.10">
 </head>
 <body>
 
@@ -317,7 +317,9 @@
                             <div id="sidebar-avatar-grid" class="avatar-picker-grid" role="radiogroup" aria-label="Choose Gokuldham character avatar"></div>
                         </div>
                     </div>
+                </div>
 
+                <div class="profile-col">
                     <!-- Quick Stats -->
                     <div class="sidebar-section dash-animate">
                         <div class="sidebar-section__header">
@@ -368,9 +370,7 @@
                             </div>
                         </div>
                     </div>
-                </div>
 
-                <div class="profile-col">
                     <!-- Phase 4: Superfan Status Card -->
                     <div class="sidebar-section dash-animate fan-portability-card">
                         <div class="sidebar-section__header">
@@ -387,16 +387,6 @@
                                 </button>
                                 <button type="button" id="preview-fan-card-btn" class="fan-card-secondary-btn" title="Preview certificate before downloading">Preview</button>
                             </div>
-                        </div>
-                    </div>
-
-                    <!-- Recent Activity -->
-                    <div class="sidebar-section dash-animate">
-                        <div class="sidebar-section__header">
-                            <span class="sidebar-section__title" style="display: flex; align-items: center; gap: 8px;">Recent Activity</span>
-                        </div>
-                        <div id="activity-list" class="activity-list">
-                            <div class="activity-empty">No activity yet. Watch an episode to get started!</div>
                         </div>
                     </div>
                 </div>
