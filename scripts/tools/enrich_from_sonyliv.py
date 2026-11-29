@@ -9,10 +9,15 @@ Usage: python scripts/enrich_from_sonyliv.py
 
 import os
 import json
+import sys
 import time
 from playwright.sync_api import sync_playwright
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+CI_DIR = os.path.join(BASE_DIR, "scripts", "ci")
+if CI_DIR not in sys.path:
+    sys.path.insert(0, CI_DIR)
+from utils import clean_episode_title
 DB_FILE = os.path.join(BASE_DIR, "data", "episodes.json")
 
 def load_db():
@@ -26,37 +31,49 @@ def save_db(db):
     os.replace(tmp, DB_FILE)
 
 def find_missing_episodes(db):
-    """Find episodes that have no SonyLIV description (need enrichment)."""
+    """Find episodes missing SonyLIV description or still using temporary YouTube/generic titles."""
     missing = []
     for ep_key, data in db.items():
         if not ep_key.isdigit():
             continue
         desc = data.get("description", "").strip()
-        if not desc or desc.startswith("Watch full single episode") or desc.startswith("Special Event"):
+        title = data.get("title", "").strip()
+        needs_desc = not desc or desc.startswith("Watch full single episode") or desc.startswith("Special Event")
+        needs_title = data.get("titleSource") == "yt" or not title or title == "Taarak Mehta Ka Ooltah Chashmah"
+        if needs_desc or needs_title:
             missing.append(int(ep_key))
     return sorted(missing)
 
 def try_enrich(obj, db, missing_set):
-    """Recursively search a JSON object for episode data and enrich the DB."""
+    """Recursively search a JSON object for episode data and enrich description and SonyLIV episodeTitle."""
     count = 0
     if isinstance(obj, dict):
-        if "episodeNumber" in obj and ("title" in obj or "name" in obj) and "duration" in obj:
+        if "episodeNumber" in obj and ("title" in obj or "name" in obj or "episodeTitle" in obj) and "duration" in obj:
             ep_num = int(obj.get("episodeNumber", 0))
             ep_key = str(ep_num)
             if ep_num in missing_set and ep_key in db:
-                desc = obj.get("longDescription") or obj.get("description", "")
+                desc = (obj.get("longDescription") or obj.get("description") or obj.get("shortDescription") or "").strip()
+                raw_ep_title = (obj.get("episodeTitle") or "").strip()
+                clean_title = clean_episode_title(raw_ep_title, ep_num) if raw_ep_title else ""
                 duration = obj.get("duration", 0)
-                if desc or duration:
-                    if desc:
-                        db[ep_key]["description"] = desc
-                    # Only populate durationSeconds if not already present;
-                    # do not overwrite actual YouTube video playback duration with OTT broadcast duration.
-                    if duration and int(duration) > 0 and not db[ep_key].get("durationSeconds"):
-                        db[ep_key]["durationSeconds"] = int(duration)
+                updated_ep = False
+                if desc:
+                    db[ep_key]["description"] = desc
+                    updated_ep = True
+                if clean_title and clean_title != f"Episode {ep_num}":
+                    db[ep_key]["title"] = clean_title
+                    db[ep_key].pop("titleSource", None)
+                    updated_ep = True
+                # Only populate durationSeconds if not already present;
+                # do not overwrite actual YouTube video playback duration with OTT broadcast duration.
+                if duration and int(duration) > 0 and not db[ep_key].get("durationSeconds"):
+                    db[ep_key]["durationSeconds"] = int(duration)
+                    updated_ep = True
+                if updated_ep:
                     missing_set.discard(ep_num)
                     count += 1
-                    short_desc = (desc[:55] + "...") if desc and len(desc) > 55 else desc
-                    print(f"  ✅ Enriched Ep {ep_num}: {short_desc}")
+                    label = clean_title or (desc[:55] + "..." if len(desc) > 55 else desc)
+                    print(f"  [ENRICHED] Ep {ep_num}: {label}")
         for v in obj.values():
             count += try_enrich(v, db, missing_set)
     elif isinstance(obj, list):

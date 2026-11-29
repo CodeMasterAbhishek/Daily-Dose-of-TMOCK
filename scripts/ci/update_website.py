@@ -29,7 +29,7 @@ if sys.platform == 'win32':
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 
 from config import STATE_FILE, JSON_DB_FILE, BASE_DIR, VALID_CHANNELS
-from utils import get_minutes, is_compilation
+from utils import clean_episode_title, get_minutes, is_compilation
 
 RE_EPISODE_RANGE = re.compile(r'\b(?:ep|episode|episodes|ep\.|एपिसोड)?\s*(\d{2,4})\s*(?:-|–|—|to|से)\s*(\d{2,4})\b')
 RE_EP_EXTRACT = re.compile(r'(?:ep|episode|ep\.|एपिसोड)\s*#?\s*(\d+)')
@@ -521,8 +521,11 @@ def upgrade_existing_episodes(db, upgraded_details):
                 ep_data['yt_backups'] = backups
 
             ep_data['yt_main'] = new_vid
-            if new_title:
-                ep_data['title'] = new_title
+            # Preserve official SonyLIV title; only update title if missing or sourced from YouTube
+            can_update_title = ep_data.get('titleSource') == 'yt' or not title or title == 'Taarak Mehta Ka Ooltah Chashmah'
+            if new_title and can_update_title:
+                ep_data['title'] = clean_episode_title(new_title, ep_num)
+                ep_data['titleSource'] = 'yt'
             ep_data['durationSeconds'] = result['duration_secs']
             if result.get('date_str'):
                 ep_data['releaseDate'] = result['date_str']
@@ -637,7 +640,8 @@ def main():
 
             db[str(next_ep)] = {
                 "epNumber": next_ep,
-                "title": title,
+                "title": clean_episode_title(title, next_ep),
+                "titleSource": "yt",
                 "description": "",
                 "releaseDate": result.get('date_str') or estimate_broadcast_date(next_ep, db),
                 "durationSeconds": result['duration_secs'],

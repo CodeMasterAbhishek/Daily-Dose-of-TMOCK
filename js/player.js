@@ -1461,7 +1461,10 @@ export function openCleanPlayer(article, options = {}) {
     document.querySelectorAll('.chip').forEach((c) => c.classList.remove('active'));
 
     document.title = `EP ${article.epNumber}: ${article.title} - Daily Dose of TMKOC`;
-    document.getElementById('clean-title').textContent = article.title;
+    const cleanWatchTitle = String(article.title || '').trim();
+    document.getElementById('clean-title').textContent = /^EP\s*\d+/i.test(cleanWatchTitle)
+        ? cleanWatchTitle
+        : `EP ${article.epNumber} - ${cleanWatchTitle}`;
     document.getElementById('clean-badge').textContent = `EP ${article.epNumber}`;
 
     const channelSubEl = document.getElementById('watch-channel-sub');
