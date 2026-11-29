@@ -441,6 +441,74 @@ window.playStorylineArc = function(arcId, startIndex = 0, shuffle = false) {
     });
 };
 
+let continueStripBound = false;
+
+function renderContinueWatchingStrip() {
+    const strip = document.getElementById('continue-watching-strip');
+    if (!strip) return;
+
+    const shouldShow = currentCategory === 'all' && !searchQuery && !activeStorylineArc;
+    const items = shouldShow ? getContinueWatchingEpisodes(6) : [];
+    if (!shouldShow || items.length === 0) {
+        strip.style.display = 'none';
+        strip.innerHTML = '';
+        return;
+    }
+
+    strip.style.display = 'block';
+    strip.innerHTML = `
+        <div class="continue-strip__head">
+            <h2 class="continue-strip__title">Continue Watching</h2>
+            <span class="continue-strip__sub">Pick up right where you left off</span>
+        </div>
+        <div class="continue-strip__track">
+            ${items.map((entry) => {
+                const art = entry.article;
+                const thumb = art.image || EPISODE_FALLBACK_THUMB;
+                const timeBadge = `Resume ${formatTimestampShort(entry.durationSecs)}`;
+                const durationInfo = getEffectiveDurationInfo(art);
+                const subText = durationInfo?.durationText ? `${timeBadge} • ${durationInfo.durationText}` : timeBadge;
+                return `
+                    <article class="continue-card" data-continue-play="${escapeHTML(art.id)}">
+                        <a href="#ep-${art.epNumber}" class="continue-card__thumb-wrap" data-continue-play="${escapeHTML(art.id)}">
+                            <img src="${escapeHTML(thumb)}" alt="${escapeHTML(art.title || `Episode ${art.epNumber}`)}" loading="lazy" class="continue-card__thumb">
+                            <span class="continue-card__resume-pill">${escapeHTML(subText)}</span>
+                        </a>
+                        <div class="continue-card__body">
+                            <div class="continue-card__top">
+                                <span class="continue-card__ep">EP ${art.epNumber}</span>
+                                <button type="button" class="continue-card__remove" data-continue-remove="${escapeHTML(art.id)}" title="Dismiss from Continue Watching" aria-label="Remove Episode ${art.epNumber} from Continue Watching">✕</button>
+                            </div>
+                            <a href="#ep-${art.epNumber}" class="continue-card__title" data-continue-play="${escapeHTML(art.id)}">${escapeHTML(art.title || `Episode ${art.epNumber}`)}</a>
+                        </div>
+                    </article>
+                `;
+            }).join('')}
+        </div>
+    `;
+
+    attachImageFallbackHandler(strip);
+
+    if (!continueStripBound) {
+        continueStripBound = true;
+        strip.addEventListener('click', (e) => {
+            const removeBtn = e.target.closest('[data-continue-remove]');
+            if (removeBtn) {
+                e.preventDefault();
+                e.stopPropagation();
+                removeWatchHistoryItem(removeBtn.dataset.continueRemove);
+                return;
+            }
+            const playEl = e.target.closest('[data-continue-play]');
+            if (playEl) {
+                if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+                e.preventDefault();
+                window.playEpisode?.(playEl.dataset.continuePlay);
+            }
+        });
+    }
+}
+
 function renderPage(append = false) {
     if (!append) {
         window.scrollTo(0, 0);
@@ -457,10 +525,15 @@ function renderPage(append = false) {
 
     // Dedicated YouTube Playlist View when an arc is active
     if (activeStorylineArc) {
+        renderContinueWatchingStrip();
         renderStorylinePlaylistView(activeStorylineArc);
         return;
     } else {
         renderStorylinePlaylistView(null);
+    }
+
+    if (!append) {
+        renderContinueWatchingStrip();
     }
 
     if (currentCategory === 'storylines') {
@@ -516,6 +589,10 @@ window.addEventListener('selectStorylineArc', (e) => {
     currentPage = 1;
     stateVersion++;
     renderPage(false);
+});
+
+window.addEventListener('tmkoc:history-updated', () => {
+    renderContinueWatchingStrip();
 });
 
 window.addEventListener('hashchange', () => {
