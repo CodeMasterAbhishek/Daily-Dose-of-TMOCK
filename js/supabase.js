@@ -165,15 +165,15 @@ export async function isHandleTaken(handle, currentUserId, _myWatchedCount = 0) 
                 handleCheckRpcMissing = true;
             } else if (rpcRes.ok) {
                 const rpcData = await rpcRes.json();
-                if (rpcData && typeof rpcData.available === 'boolean') {
-                    return !rpcData.available;
+                if (rpcData && rpcData.available === true) {
+                    return false;
                 }
             }
         }
 
         const escapedHandle = escapeLikePattern(cleanHandle);
         const response = await fetch(
-            `${cleanBaseUrl}/rest/v1/leaderboard?select=user_id,handle&handle=ilike.${encodeURIComponent(escapedHandle)}`,
+            `${cleanBaseUrl}/rest/v1/leaderboard?select=user_id,handle,watched_count,watch_hours,updated_at&handle=ilike.${encodeURIComponent(escapedHandle)}`,
             {
                 method: 'GET',
                 headers: {
@@ -188,9 +188,20 @@ export async function isHandleTaken(handle, currentUserId, _myWatchedCount = 0) 
         const matches = await response.json();
         if (Array.isArray(matches) && matches.length > 0) {
             const normalizedTarget = cleanHandle.toLowerCase();
-            return matches.some(
-                (m) => m && m.user_id !== myId && String(m.handle || '').trim().toLowerCase() === normalizedTarget
+            const exactMatches = matches.filter(
+                (m) => m && String(m.handle || '').trim().toLowerCase() === normalizedTarget
             );
+            // If this user already holds the handle in the DB, never treat it as taken
+            if (exactMatches.some((m) => m.user_id === myId)) {
+                return false;
+            }
+            const staleCutoffMs = Date.now() - (24 * 60 * 60 * 1000);
+            return exactMatches.some((m) => {
+                if (m.user_id === myId) return false;
+                const hasActivity = (Number(m.watched_count) || 0) > 0 || (Number(m.watch_hours) || 0) > 0;
+                const updatedMs = Date.parse(m.updated_at || '') || 0;
+                return hasActivity || updatedMs > staleCutoffMs;
+            });
         }
         return false;
     } catch (e) {

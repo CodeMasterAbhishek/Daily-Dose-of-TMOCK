@@ -110,12 +110,6 @@ export async function selectAndPersistAvatar(avatarId) {
     const tray = document.getElementById('comment-avatar-tray');
     if (tray) tray.style.display = 'none';
 
-    const info = getAvatarInfo(clean);
-    showCustomToast(
-        info ? `Character avatar set to ${info.name}!` : 'Avatar reset to initial badge.',
-        'success'
-    );
-
     await saveUserAvatarToCloud(clean);
 
     const lbContainer = document.getElementById('leaderboard-list');
@@ -500,7 +494,7 @@ export async function updateFanDashboard() {
                     feedback.className = 'handle-feedback handle-feedback--error';
                     feedback.innerHTML = `⚠️ <span><strong>"${escapeHTML(savedHandle)}"</strong> is already claimed by another fan on the Leaderboard. Please choose a unique name!</span>`;
                     feedback.style.display = 'flex';
-                } else {
+                } else if (feedback.classList.contains('handle-feedback--error')) {
                     feedback.style.display = 'none';
                     feedback.innerHTML = '';
                 }
@@ -624,6 +618,8 @@ window.saveUserHandle = async function() {
             feedback.className = `handle-feedback handle-feedback--${type}`;
             feedback.innerHTML = `${type === 'error' ? '⚠️' : '✓'} <span>${escapeHTML(msg)}</span>`;
             feedback.style.display = 'flex';
+        } else {
+            showCustomToast(msg, type);
         }
         if (type === 'error' && input) {
             input.classList.remove('input-shake');
@@ -631,7 +627,6 @@ window.saveUserHandle = async function() {
             input.classList.add('input-shake');
             setTimeout(() => input.classList.remove('input-shake'), 450);
         }
-        showCustomToast(msg, type);
     }
 
     if (!input || !input.value.trim()) {
@@ -665,7 +660,9 @@ window.saveUserHandle = async function() {
 
     try {
         const myEps = getCompletedWatchedList().length;
-        const taken = await isHandleTaken(newHandle, getOrCreateUserId(), myEps);
+        const currentSaved = (localStorage.getItem(STORAGE_HANDLE) || '').trim();
+        const isKeepingSameHandle = hasUserSelectedCustomName() && currentSaved.toLowerCase() === newHandle.toLowerCase();
+        const taken = isKeepingSameHandle ? false : await isHandleTaken(newHandle, getOrCreateUserId(), myEps);
         if (taken) {
             setFeedback(`"${newHandle}" is already taken by another fan. Please choose a unique name!`, 'error');
             if (btn) {
