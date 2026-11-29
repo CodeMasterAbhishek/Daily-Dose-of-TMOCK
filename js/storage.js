@@ -1,8 +1,8 @@
 /**
  * Client-side persistence, watch progress tracking, geo/availability cache, and master catalog state.
  */
-import { fetchKnownDeadLinks } from './supabase.js?v=50';
-import { formatTimestampShort, parseDurationSeconds } from './utils.js?v=50';
+import { fetchKnownDeadLinks } from './supabase.js?v=52';
+import { formatTimestampShort, parseDurationSeconds } from './utils.js?v=52';
 
 export const STORAGE_COUNTRY = 'tmkoc_user_country';
 
@@ -19,8 +19,11 @@ export const STORAGE_WATCH_HISTORY = 'tmkoc_watch_history';
 export const STORAGE_BIO = 'tmkoc_user_bio';
 export const STORAGE_FAVORITE_TAG = 'tmkoc_favorite_tag';
 export const STORAGE_SAVED_EPISODES = 'tmkoc_saved_episodes';
+export const STORAGE_PLAYLISTS = 'tmkoc_playlists';
 const MAX_WATCH_HISTORY = 250;
 const MAX_SAVED_EPISODES = 500;
+const MAX_PLAYLISTS = 50;
+const MAX_PLAYLIST_ITEMS = 250;
 
 const allArticlesMap = {};
 const masterEpNumberMap = {};
@@ -398,18 +401,23 @@ function writeSavedEpisodesRaw(entries) {
     } catch (e) {}
 }
 
-export function isEpisodeSaved(id) {
-    if (!id) return false;
+function resolveCanonicalEpisode(id) {
+    if (!id && id !== 0) return { canonicalId: '', article: null, epNumber: 0 };
     const article = getArticleById(id) || resolveArticleByParam(id);
-    const canonicalId = article ? article.id : String(id);
+    const canonicalId = article ? article.id : String(id).trim();
+    const epNumber = article ? article.epNumber : (parseInt(canonicalId.replace(/\D+/g, ''), 10) || 0);
+    return { canonicalId, article, epNumber };
+}
+
+export function isEpisodeSaved(id) {
+    const { canonicalId } = resolveCanonicalEpisode(id);
+    if (!canonicalId) return false;
     return readSavedEpisodesRaw().some((item) => item && item.id === canonicalId);
 }
 
 export function toggleSaveEpisode(id) {
-    if (!id) return false;
-    const article = getArticleById(id) || resolveArticleByParam(id);
-    const canonicalId = article ? article.id : String(id);
-    const epNumber = article ? article.epNumber : (parseInt(String(canonicalId).replace(/\D+/g, ''), 10) || 0);
+    const { canonicalId, epNumber } = resolveCanonicalEpisode(id);
+    if (!canonicalId) return false;
     const list = readSavedEpisodesRaw();
     const existsIdx = list.findIndex((item) => item && item.id === canonicalId);
     let savedNow = false;
@@ -478,6 +486,226 @@ export function getLikedEpisodes() {
         })
         .filter(Boolean)
         .sort((a, b) => b.epNumber - a.epNumber);
+}
+
+export function notifyPlaylistsUpdated() {
+    try {
+        window.dispatchEvent(new CustomEvent('tmkoc:playlists-updated'));
+    } catch (e) {}
+    notifyLibraryUpdated();
+}
+
+function readPlaylistsRaw() {
+    try {
+        const raw = JSON.parse(localStorage.getItem(STORAGE_PLAYLISTS) || '[]');
+        return Array.isArray(raw) ? raw : [];
+    } catch (e) {
+        return [];
+    }
+}
+
+function writePlaylistsRaw(entries) {
+    try {
+        localStorage.setItem(STORAGE_PLAYLISTS, JSON.stringify(entries.slice(0, MAX_PLAYLISTS)));
+    } catch (e) {}
+}
+
+function dedupeValidEpisodeIds(rawIds) {
+    const seen = new Set();
+    const result = [];
+    if (!Array.isArray(rawIds)) return result;
+    for (const rawId of rawIds) {
+        const { canonicalId, article } = resolveCanonicalEpisode(rawId);
+        if (!canonicalId || (!article && !/^ep_\d+$/i.test(canonicalId)) || seen.has(canonicalId)) continue;
+        seen.add(canonicalId);
+        result.push(canonicalId);
+        if (result.length >= MAX_PLAYLIST_ITEMS) break;
+    }
+    return result;
+}
+
+function enrichPlaylistEntry(raw) {
+    if (!raw || typeof raw !== 'object' || !raw.id) return null;
+    const name = String(raw.name || '').trim() || 'Untitled Playlist';
+    const description = String(raw.description || '').trim();
+    const cleanIds = dedupeValidEpisodeIds(raw.episodeIds);
+    const episodes = cleanIds
+        .map((epId) => getArticleById(epId) || resolveArticleByParam(epId))
+        .filter(Boolean);
+    const coverImages = episodes
+        .map((art) => art.image)
+        .filter(Boolean)
+        .slice(0, 4);
+
+    return {
+        id: String(raw.id),
+        name,
+        description,
+        episodeIds: episodes.length > 0 ? episodes.map((a) => a.id) : cleanIds,
+        episodes,
+        episodeCount: episodes.length > 0 ? episodes.length : cleanIds.length,
+        coverImages,
+        createdAt: raw.createdAt || new Date().toISOString(),
+        updatedAt: raw.updatedAt || raw.createdAt || new Date().toISOString()
+    };
+}
+
+/**
+ * Return all user-created custom playlists with resolved episode objects.
+ */
+export function getPlaylists() {
+    return readPlaylistsRaw().map(enrichPlaylistEntry).filter(Boolean);
+}
+
+/**
+ * Return a single enriched playlist by ID, or null if not found.
+ */
+export function getPlaylistById(playlistId) {
+    if (!playlistId) return null;
+    const match = readPlaylistsRaw().find((pl) => pl && String(pl.id) === String(playlistId));
+    return match ? enrichPlaylistEntry(match) : null;
+}
+
+/**
+ * Create a new custom playlist and persist it to localStorage.
+ */
+export function createPlaylist(name, description = '', initialEpisodeIds = []) {
+    const cleanName = String(name || '').trim().slice(0, 60);
+    if (!cleanName) return null;
+    const cleanDesc = String(description || '').trim().slice(0, 160);
+    const now = new Date().toISOString();
+    const list = readPlaylistsRaw();
+    if (list.length >= MAX_PLAYLISTS) return null;
+
+    const entry = {
+        id: `pl_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        name: cleanName,
+        description: cleanDesc,
+        episodeIds: dedupeValidEpisodeIds(initialEpisodeIds),
+        createdAt: now,
+        updatedAt: now
+    };
+    list.unshift(entry);
+    writePlaylistsRaw(list);
+    notifyPlaylistsUpdated();
+    return enrichPlaylistEntry(entry);
+}
+
+/**
+ * Rename or update description for an existing playlist.
+ */
+export function updatePlaylist(playlistId, { name, description } = {}) {
+    if (!playlistId) return null;
+    const list = readPlaylistsRaw();
+    const idx = list.findIndex((pl) => pl && String(pl.id) === String(playlistId));
+    if (idx < 0) return null;
+
+    const current = list[idx];
+    const cleanName = name !== undefined ? String(name || '').trim().slice(0, 60) : current.name;
+    if (!cleanName) return null;
+    const cleanDesc = description !== undefined ? String(description || '').trim().slice(0, 160) : (current.description || '');
+
+    list[idx] = {
+        ...current,
+        name: cleanName,
+        description: cleanDesc,
+        updatedAt: new Date().toISOString()
+    };
+    writePlaylistsRaw(list);
+    notifyPlaylistsUpdated();
+    return enrichPlaylistEntry(list[idx]);
+}
+
+/**
+ * Delete a custom playlist by ID.
+ */
+export function deletePlaylist(playlistId) {
+    if (!playlistId) return false;
+    const list = readPlaylistsRaw();
+    const filtered = list.filter((pl) => pl && String(pl.id) !== String(playlistId));
+    if (filtered.length === list.length) return false;
+    writePlaylistsRaw(filtered);
+    notifyPlaylistsUpdated();
+    return true;
+}
+
+/**
+ * Return a Set of playlist IDs that contain the given episode.
+ */
+export function getPlaylistsContainingEpisode(episodeId) {
+    const { canonicalId } = resolveCanonicalEpisode(episodeId);
+    const matching = new Set();
+    if (!canonicalId) return matching;
+    readPlaylistsRaw().forEach((pl) => {
+        if (pl && Array.isArray(pl.episodeIds) && pl.episodeIds.includes(canonicalId)) {
+            matching.add(String(pl.id));
+        }
+    });
+    return matching;
+}
+
+/**
+ * Add or remove an episode inside a specific playlist.
+ */
+export function toggleEpisodeInPlaylist(playlistId, episodeId, forceInPlaylist = null) {
+    const { canonicalId } = resolveCanonicalEpisode(episodeId);
+    if (!playlistId || !canonicalId) return { inPlaylist: false, playlist: null };
+
+    const list = readPlaylistsRaw();
+    const idx = list.findIndex((pl) => pl && String(pl.id) === String(playlistId));
+    if (idx < 0) return { inPlaylist: false, playlist: null };
+
+    const pl = list[idx];
+    const epIds = Array.isArray(pl.episodeIds) ? [...pl.episodeIds] : [];
+    const existingPos = epIds.indexOf(canonicalId);
+    const currentlyIn = existingPos >= 0;
+    const targetIn = forceInPlaylist === null ? !currentlyIn : Boolean(forceInPlaylist);
+
+    if (targetIn && !currentlyIn) {
+        if (epIds.length >= MAX_PLAYLIST_ITEMS) {
+            return { inPlaylist: false, limitReached: true, playlist: enrichPlaylistEntry(pl) };
+        }
+        epIds.push(canonicalId);
+    } else if (!targetIn && currentlyIn) {
+        epIds.splice(existingPos, 1);
+    }
+
+    list[idx] = {
+        ...pl,
+        episodeIds: epIds,
+        updatedAt: new Date().toISOString()
+    };
+    writePlaylistsRaw(list);
+    notifyPlaylistsUpdated();
+    return { inPlaylist: targetIn, playlist: enrichPlaylistEntry(list[idx]) };
+}
+
+/**
+ * Shift an episode up (-1) or down (+1) within a playlist's playback order.
+ */
+export function moveEpisodeInPlaylist(playlistId, episodeId, direction) {
+    const { canonicalId } = resolveCanonicalEpisode(episodeId);
+    const step = direction < 0 ? -1 : 1;
+    if (!playlistId || !canonicalId) return false;
+
+    const list = readPlaylistsRaw();
+    const idx = list.findIndex((pl) => pl && String(pl.id) === String(playlistId));
+    if (idx < 0) return false;
+
+    const epIds = Array.isArray(list[idx].episodeIds) ? [...list[idx].episodeIds] : [];
+    const pos = epIds.indexOf(canonicalId);
+    const nextPos = pos + step;
+    if (pos < 0 || nextPos < 0 || nextPos >= epIds.length) return false;
+
+    [epIds[pos], epIds[nextPos]] = [epIds[nextPos], epIds[pos]];
+    list[idx] = {
+        ...list[idx],
+        episodeIds: epIds,
+        updatedAt: new Date().toISOString()
+    };
+    writePlaylistsRaw(list);
+    notifyPlaylistsUpdated();
+    return true;
 }
 
 export function getCurrentCommentHandle() {

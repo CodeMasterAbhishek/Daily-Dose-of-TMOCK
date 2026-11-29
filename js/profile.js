@@ -10,7 +10,7 @@ import {
     saveUserAvatarToCloud,
     setEpisodeReaction,
     syncUserToCloud
-} from './supabase.js?v=50';
+} from './supabase.js?v=52';
 import {
     getAvatarInfo,
     getSelectedAvatarId,
@@ -18,10 +18,16 @@ import {
     renderAvatarBadgeHTML,
     renderAvatarPickerHTML,
     setSelectedAvatarId
-} from './avatars.js?v=50';
-import { downloadFanCardPNG, generateFanCardCanvas } from './fan-card.js?v=50';
-import { refreshOwnCommentAvatars, updateComposerIdentity } from './comments.js?v=50';
+} from './avatars.js?v=52';
+import { downloadFanCardPNG, generateFanCardCanvas } from './fan-card.js?v=52';
+import { refreshOwnCommentAvatars, updateComposerIdentity } from './comments.js?v=52';
 import {
+    openDeletePlaylistModal,
+    openPlaylistFormModal,
+    openSaveToPlaylistModal
+} from './playlists-ui.js?v=52';
+import {
+    getArticleById,
     getCompletedShortsList,
     getCompletedWatchedList,
     getCurrentCommentHandle,
@@ -29,17 +35,22 @@ import {
     getExactWatchSeconds,
     getFanLevel,
     getLikedEpisodes,
+    getMasterArticlesList,
+    getPlaylistById,
+    getPlaylists,
     getSavedEpisodes,
     getStreakData,
     getTimestamps,
     getUserBio,
     getUserFavoriteTag,
+    moveEpisodeInPlaylist,
     setUserBio,
     setUserFavoriteTag,
     STORAGE_CUSTOM_NAME_SET,
     STORAGE_HANDLE,
+    toggleEpisodeInPlaylist,
     toggleSaveEpisode
-} from './storage.js?v=50';
+} from './storage.js?v=52';
 import {
     attachImageFallbackHandler,
     escapeHTML,
@@ -48,7 +59,7 @@ import {
     getRelativeTime,
     parseDurationSeconds,
     showCustomToast
-} from './utils.js?v=50';
+} from './utils.js?v=52';
 
 let isWatchViewOpenFn = () => false;
 let profileHooks = {};
@@ -533,6 +544,9 @@ function formatCompactWatchHours(totalWatchSecs) {
     return `${(secs / 3600).toFixed(1).replace(/\.0$/, '')}h`;
 }
 
+let activePlaylistDetailId = null;
+let playlistEpSearchQuery = '';
+
 function createLibraryCardHTML(entry, kind) {
     const cfg = LIBRARY_TAB_CONFIG[kind];
     const { id, article, durationSecs, completed, isShortCompleted } = entry;
@@ -573,6 +587,7 @@ function createLibraryCardHTML(entry, kind) {
             <div class="history-card__body">
                 <div class="history-card__top">
                     <span class="history-card__ep">${escapeHTML(cfg.metaText(entry))}</span>
+                    <button type="button" class="history-remove-btn profile-card-pl-btn" data-lib-playlist="${safeId}" title="Add EP ${article.epNumber} to a playlist" aria-label="Add Episode ${article.epNumber} to playlist">+ Playlist</button>
                 </div>
                 <h3 class="history-card__title">
                     <a href="${epHref}" data-lib-play="${safeId}">${escapeHTML(article.title)}</a>
@@ -606,6 +621,12 @@ function renderLibraryTab(kind) {
 
     if (toolbarEl) {
         toolbarEl.style.display = entries.length > 0 ? 'flex' : 'none';
+    }
+    if (kind === 'saved') {
+        const playAllBtn = document.getElementById('saved-play-all-btn');
+        if (playAllBtn) {
+            playAllBtn.disabled = entries.length === 0;
+        }
     }
 
     const query = (profileLibraryQuery[kind] || '').trim().toLowerCase();
@@ -652,24 +673,248 @@ function renderLibraryTab(kind) {
     return entries.length;
 }
 
+function buildPlaylistSearchResultsHTML(queryStr, existingIdsSet) {
+    const cleanQ = String(queryStr || '').trim().toLowerCase();
+    if (!cleanQ) return '';
+    const articles = getMasterArticlesList();
+    if (!articles || articles.length === 0) return '';
+
+    const digitsOnly = cleanQ.replace(/\D+/g, '');
+    const exactEpNum = digitsOnly && digitsOnly === cleanQ ? parseInt(digitsOnly, 10) : null;
+
+    const matches = articles
+        .filter((art) => {
+            if (exactEpNum && art.epNumber === exactEpNum) return true;
+            const title = (art.title || '').toLowerCase();
+            const epStr = String(art.epNumber || '');
+            return epStr.startsWith(cleanQ) || title.includes(cleanQ);
+        })
+        .sort((a, b) => {
+            if (exactEpNum) {
+                if (a.epNumber === exactEpNum) return -1;
+                if (b.epNumber === exactEpNum) return 1;
+            }
+            return b.epNumber - a.epNumber;
+        })
+        .slice(0, 6);
+
+    if (matches.length === 0) {
+        return '<div class="pl-quick-search-empty">No episodes matched that EP # or title.</div>';
+    }
+
+    return matches.map((art) => {
+        const added = existingIdsSet.has(art.id);
+        const safeId = escapeHTML(art.id);
+        return `
+            <div class="pl-quick-result-row">
+                <span class="pl-quick-result-ep">EP ${art.epNumber}</span>
+                <span class="pl-quick-result-title">${escapeHTML(art.title)}</span>
+                <button type="button" class="ig-action-btn ${added ? 'ig-action-btn--secondary is-added' : 'ig-action-btn--primary'}" data-pl-quick-add="${safeId}">
+                    ${added ? '✓ Added' : '+ Add'}
+                </button>
+            </div>
+        `;
+    }).join('');
+}
+
+function renderPlaylistDetailHTML(pl) {
+    const safeId = escapeHTML(pl.id);
+    const countLabel = pl.episodeCount === 1 ? '1 episode' : `${pl.episodeCount} episodes`;
+    const epIdSet = new Set(pl.episodeIds);
+
+    let tracksHTML = '';
+    if (pl.episodes.length === 0) {
+        tracksHTML = `
+            <div class="history-empty dash-animate" style="margin-top: 14px;">
+                <h3 class="history-empty__title">This playlist has no episodes yet</h3>
+                <p class="history-empty__desc">Search by episode number or title above to add episodes, or click Playlist while watching any episode.</p>
+            </div>
+        `;
+    } else {
+        tracksHTML = `<div class="playlist-tracks">${pl.episodes.map((art, idx) => {
+            const safeEpId = escapeHTML(art.id);
+            const durInfo = getEffectiveDurationInfo(art);
+            const durLabel = durInfo.isClip ? `${durInfo.timeText} (CLIP)` : (durInfo.timeText || '21:45');
+            const isFirst = idx === 0;
+            const isLast = idx === pl.episodes.length - 1;
+            return `
+                <div class="playlist-track-row" data-pl-ep-id="${safeEpId}">
+                    <span class="playlist-track-row__num">${idx + 1}</span>
+                    <button type="button" class="playlist-track-row__thumb-btn" data-pl-play-idx="${idx}" title="Play from #${idx + 1}">
+                        <img src="${escapeHTML(art.image)}" alt="${escapeHTML(art.title)}" loading="lazy" class="playlist-track-row__thumb">
+                        <span class="yt-rec-dur">${escapeHTML(durLabel)}</span>
+                    </button>
+                    <div class="playlist-track-row__info">
+                        <div class="playlist-track-row__meta">EP ${art.epNumber}${art.airDate ? ` • ${escapeHTML(art.airDate)}` : ''}</div>
+                        <button type="button" class="playlist-track-row__title" data-pl-play-idx="${idx}">${escapeHTML(art.title)}</button>
+                    </div>
+                    <div class="playlist-track-row__controls">
+                        <button type="button" class="pl-icon-btn" data-pl-move="-1" data-pl-ep-id="${safeEpId}" ${isFirst ? 'disabled' : ''} title="Move up" aria-label="Move Episode ${art.epNumber} up">↑</button>
+                        <button type="button" class="pl-icon-btn" data-pl-move="1" data-pl-ep-id="${safeEpId}" ${isLast ? 'disabled' : ''} title="Move down" aria-label="Move Episode ${art.epNumber} down">↓</button>
+                        <button type="button" class="pl-icon-btn pl-icon-btn--play" data-pl-play-idx="${idx}" title="Play from here" aria-label="Play Episode ${art.epNumber}">▶</button>
+                        <button type="button" class="pl-icon-btn pl-icon-btn--danger" data-pl-remove-ep="${safeEpId}" title="Remove from playlist" aria-label="Remove Episode ${art.epNumber}">✕</button>
+                    </div>
+                </div>
+            `;
+        }).join('')}</div>`;
+    }
+
+    const quickResultsHTML = buildPlaylistSearchResultsHTML(playlistEpSearchQuery, epIdSet);
+
+    return `
+        <div class="playlist-detail-view dash-animate" data-active-playlist-id="${safeId}">
+            <div class="playlist-detail-top">
+                <button type="button" class="ig-action-btn ig-action-btn--secondary" data-pl-back="true">← All Playlists</button>
+                <div class="playlist-detail-actions">
+                    <button type="button" class="history-play-btn" data-pl-play="${safeId}" ${pl.episodeCount === 0 ? 'disabled' : ''}>
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
+                        Play All
+                    </button>
+                    <button type="button" class="ig-action-btn ig-action-btn--secondary" data-pl-edit="${safeId}">Rename</button>
+                    <button type="button" class="ig-action-btn ig-action-btn--secondary pl-delete-btn" data-pl-delete="${safeId}">Delete</button>
+                </div>
+            </div>
+            <div class="playlist-detail-banner">
+                <div class="playlist-detail-banner__kicker">Custom Playlist • ${escapeHTML(countLabel)}</div>
+                <h3 class="playlist-detail-banner__title">${escapeHTML(pl.name)}</h3>
+                ${pl.description ? `<p class="playlist-detail-banner__desc">${escapeHTML(pl.description)}</p>` : ''}
+            </div>
+            <div class="playlist-quick-add">
+                <div class="search-input-wrapper playlist-ep-search-wrap">
+                    <svg class="search-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+                    <input type="text" id="playlist-ep-search" value="${escapeHTML(playlistEpSearchQuery)}" placeholder="Add episode by EP # or title (e.g. 4880 or Bhootni)..." aria-label="Search episodes to add to playlist">
+                </div>
+                <div id="playlist-ep-results" class="pl-quick-results" style="display: ${quickResultsHTML ? 'flex' : 'none'};">${quickResultsHTML}</div>
+            </div>
+            ${tracksHTML}
+        </div>
+    `;
+}
+
+function createPlaylistCardHTML(pl) {
+    const safeId = escapeHTML(pl.id);
+    const countLabel = pl.episodeCount === 1 ? '1 episode' : `${pl.episodeCount} episodes`;
+
+    let coverHTML = '';
+    if (pl.coverImages.length >= 4) {
+        coverHTML = `<div class="playlist-cover-collage">${pl.coverImages.slice(0, 4).map((src) => `<img src="${escapeHTML(src)}" alt="" loading="lazy">`).join('')}</div>`;
+    } else if (pl.coverImages.length > 0) {
+        coverHTML = `<img src="${escapeHTML(pl.coverImages[0])}" alt="${escapeHTML(pl.name)}" loading="lazy" class="playlist-cover-single">`;
+    } else {
+        coverHTML = `
+            <div class="playlist-cover-empty" aria-hidden="true">
+                <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"></line><line x1="8" y1="12" x2="21" y2="12"></line><line x1="8" y1="18" x2="15" y2="18"></line><polygon points="19 14 23 17 19 20 19 14"></polygon></svg>
+            </div>
+        `;
+    }
+
+    return `
+        <article class="history-card playlist-card" data-playlist-card-id="${safeId}">
+            <button type="button" class="history-card__thumb-wrap playlist-card__cover-btn" data-pl-open="${safeId}" aria-label="Open playlist ${escapeHTML(pl.name)}">
+                ${coverHTML}
+                <span class="card-duration-badge">${escapeHTML(countLabel)}</span>
+            </button>
+            <div class="history-card__body">
+                <div class="history-card__top">
+                    <span class="history-card__ep">Playlist • ${escapeHTML(getRelativeTime(pl.updatedAt || pl.createdAt))}</span>
+                    <div class="playlist-card__mini-actions">
+                        <button type="button" class="pl-mini-icon-btn" data-pl-edit="${safeId}" title="Rename playlist" aria-label="Rename ${escapeHTML(pl.name)}">✎</button>
+                        <button type="button" class="pl-mini-icon-btn pl-mini-icon-btn--danger" data-pl-delete="${safeId}" title="Delete playlist" aria-label="Delete ${escapeHTML(pl.name)}">✕</button>
+                    </div>
+                </div>
+                <h3 class="history-card__title">
+                    <button type="button" class="playlist-card__title-btn" data-pl-open="${safeId}">${escapeHTML(pl.name)}</button>
+                </h3>
+                ${pl.description ? `<p class="playlist-card__desc">${escapeHTML(pl.description)}</p>` : ''}
+                <div class="history-card__actions">
+                    <button type="button" class="history-play-btn" data-pl-play="${safeId}" ${pl.episodeCount === 0 ? 'disabled' : ''}>
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
+                        Play All
+                    </button>
+                    <button type="button" class="history-restart-btn" data-pl-open="${safeId}">Manage</button>
+                </div>
+            </div>
+        </article>
+    `;
+}
+
+function renderPlaylistsTab() {
+    const contentEl = document.getElementById('playlists-content');
+    const subbarEl = document.getElementById('playlists-subbar');
+    const countEl = document.getElementById('playlists-count');
+    if (!contentEl) return;
+
+    attachImageFallbackHandler(contentEl);
+
+    if (activePlaylistDetailId) {
+        const pl = getPlaylistById(activePlaylistDetailId);
+        if (pl) {
+            if (subbarEl) subbarEl.style.display = 'none';
+            const focusedId = document.activeElement?.id === 'playlist-ep-search' ? 'playlist-ep-search' : null;
+            const selStart = focusedId ? document.activeElement.selectionStart : null;
+            contentEl.innerHTML = renderPlaylistDetailHTML(pl);
+            if (focusedId) {
+                const inp = document.getElementById(focusedId);
+                if (inp) {
+                    inp.focus();
+                    if (selStart !== null && typeof inp.setSelectionRange === 'function') {
+                        inp.setSelectionRange(selStart, selStart);
+                    }
+                }
+            }
+            return;
+        }
+        activePlaylistDetailId = null;
+        playlistEpSearchQuery = '';
+    }
+
+    const playlists = getPlaylists();
+    if (subbarEl) subbarEl.style.display = 'flex';
+    if (countEl) {
+        countEl.textContent = `${playlists.length} custom playlist${playlists.length === 1 ? '' : 's'}`;
+    }
+
+    if (playlists.length === 0) {
+        contentEl.innerHTML = `
+            <div class="history-empty dash-animate">
+                <div class="history-empty__icon" aria-hidden="true">
+                    <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"></line><line x1="8" y1="12" x2="21" y2="12"></line><line x1="8" y1="18" x2="15" y2="18"></line><polygon points="19 14 23 17 19 20 19 14"></polygon></svg>
+                </div>
+                <h3 class="history-empty__title">No custom playlists yet</h3>
+                <p class="history-empty__desc">Curate your favorite Gokuldham arcs, festive specials, or comedy marathons and binge them end-to-end with Play All.</p>
+                <button type="button" class="history-empty__cta" data-pl-create="true">+ Create First Playlist</button>
+            </div>
+        `;
+        return;
+    }
+
+    contentEl.innerHTML = `<div class="history-grid playlist-grid">${playlists.map(createPlaylistCardHTML).join('')}</div>`;
+}
+
 function refreshProfileLibraryUI() {
     const savedCount = getSavedEpisodes().length;
+    const playlistsCount = getPlaylists().length;
     const likedCount = getLikedEpisodes().length;
 
     const savedStatEl = document.getElementById('ig-stat-saved');
+    const playlistsStatEl = document.getElementById('ig-stat-playlists');
     const savedTabCountEl = document.getElementById('profile-tab-count-saved');
+    const playlistsTabCountEl = document.getElementById('profile-tab-count-playlists');
     const likedTabCountEl = document.getElementById('profile-tab-count-liked');
 
     if (savedStatEl) savedStatEl.textContent = String(savedCount);
+    if (playlistsStatEl) playlistsStatEl.textContent = String(playlistsCount);
     if (savedTabCountEl) savedTabCountEl.textContent = String(savedCount);
+    if (playlistsTabCountEl) playlistsTabCountEl.textContent = String(playlistsCount);
     if (likedTabCountEl) likedTabCountEl.textContent = String(likedCount);
 
     renderLibraryTab('saved');
     renderLibraryTab('liked');
+    renderPlaylistsTab();
 }
 
 function switchProfileTab(tabName) {
-    const validTabs = ['saved', 'liked', 'stats'];
+    const validTabs = ['saved', 'playlists', 'liked', 'stats'];
     activeProfileTab = validTabs.includes(tabName) ? tabName : 'saved';
 
     document.querySelectorAll('[data-profile-tab]').forEach((btn) => {
@@ -687,6 +932,8 @@ function switchProfileTab(tabName) {
 
     if (activeProfileTab === 'saved' || activeProfileTab === 'liked') {
         renderLibraryTab(activeProfileTab);
+    } else if (activeProfileTab === 'playlists') {
+        renderPlaylistsTab();
     }
 }
 
@@ -874,10 +1121,137 @@ function bindProfileInteractions() {
                 return;
             }
 
+            if (e.target.closest('#saved-play-all-btn')) {
+                const savedEntries = getSavedEpisodes();
+                if (savedEntries.length === 0) return;
+                window.playQueue?.({
+                    id: 'saved',
+                    sourceType: 'saved',
+                    title: 'Saved Episodes',
+                    episodeIds: savedEntries.map((entry) => entry.id),
+                    startIndex: 0,
+                    returnView: 'profile-view'
+                });
+                return;
+            }
+
+            if (e.target.closest('#create-playlist-btn') || e.target.closest('[data-pl-create]')) {
+                openPlaylistFormModal({
+                    mode: 'create',
+                    onSaved: (pl) => {
+                        if (pl && pl.id) {
+                            activePlaylistDetailId = pl.id;
+                            playlistEpSearchQuery = '';
+                            switchProfileTab('playlists');
+                        }
+                    }
+                });
+                return;
+            }
+
+            const plOpenBtn = e.target.closest('[data-pl-open]');
+            if (plOpenBtn) {
+                activePlaylistDetailId = plOpenBtn.dataset.plOpen;
+                playlistEpSearchQuery = '';
+                renderPlaylistsTab();
+                return;
+            }
+
+            if (e.target.closest('[data-pl-back]')) {
+                activePlaylistDetailId = null;
+                playlistEpSearchQuery = '';
+                renderPlaylistsTab();
+                return;
+            }
+
+            const plPlayBtn = e.target.closest('[data-pl-play]');
+            if (plPlayBtn) {
+                const pl = getPlaylistById(plPlayBtn.dataset.plPlay);
+                if (!pl || pl.episodeIds.length === 0) return;
+                window.playQueue?.({
+                    id: pl.id,
+                    sourceType: 'playlist',
+                    title: pl.name,
+                    episodeIds: pl.episodeIds,
+                    startIndex: 0,
+                    returnView: 'profile-view'
+                });
+                return;
+            }
+
+            const plPlayIdxBtn = e.target.closest('[data-pl-play-idx]');
+            if (plPlayIdxBtn && activePlaylistDetailId) {
+                const pl = getPlaylistById(activePlaylistDetailId);
+                const idx = parseInt(plPlayIdxBtn.dataset.plPlayIdx, 10) || 0;
+                if (!pl || pl.episodeIds.length === 0) return;
+                window.playQueue?.({
+                    id: pl.id,
+                    sourceType: 'playlist',
+                    title: pl.name,
+                    episodeIds: pl.episodeIds,
+                    startIndex: idx,
+                    returnView: 'profile-view'
+                });
+                return;
+            }
+
+            const plEditBtn = e.target.closest('[data-pl-edit]');
+            if (plEditBtn) {
+                e.stopPropagation();
+                openPlaylistFormModal({ mode: 'edit', playlistId: plEditBtn.dataset.plEdit });
+                return;
+            }
+
+            const plDeleteBtn = e.target.closest('[data-pl-delete]');
+            if (plDeleteBtn) {
+                e.stopPropagation();
+                openDeletePlaylistModal(plDeleteBtn.dataset.plDelete, (deletedId) => {
+                    if (activePlaylistDetailId === deletedId) {
+                        activePlaylistDetailId = null;
+                        playlistEpSearchQuery = '';
+                    }
+                    renderPlaylistsTab();
+                });
+                return;
+            }
+
+            const plMoveBtn = e.target.closest('[data-pl-move]');
+            if (plMoveBtn && activePlaylistDetailId) {
+                const dir = parseInt(plMoveBtn.dataset.plMove, 10);
+                moveEpisodeInPlaylist(activePlaylistDetailId, plMoveBtn.dataset.plEpId, dir);
+                return;
+            }
+
+            const plRemoveEpBtn = e.target.closest('[data-pl-remove-ep]');
+            if (plRemoveEpBtn && activePlaylistDetailId) {
+                toggleEpisodeInPlaylist(activePlaylistDetailId, plRemoveEpBtn.dataset.plRemoveEp, false);
+                showCustomToast('Removed from playlist', 'success');
+                return;
+            }
+
+            const plQuickAddBtn = e.target.closest('[data-pl-quick-add]');
+            if (plQuickAddBtn && activePlaylistDetailId) {
+                const res = toggleEpisodeInPlaylist(activePlaylistDetailId, plQuickAddBtn.dataset.plQuickAdd);
+                if (res.limitReached) {
+                    showCustomToast('Playlist limit of 250 episodes reached.', 'error');
+                } else {
+                    showCustomToast(res.inPlaylist ? 'Added to playlist' : 'Removed from playlist', 'success');
+                }
+                return;
+            }
+
             if (e.target.closest('[data-profile-browse]')) {
                 if (typeof profileHooks.onBrowseEpisodes === 'function') {
                     profileHooks.onBrowseEpisodes();
                 }
+                return;
+            }
+
+            const libPlaylistBtn = e.target.closest('[data-lib-playlist]');
+            if (libPlaylistBtn) {
+                e.preventDefault();
+                e.stopPropagation();
+                openSaveToPlaylistModal(libPlaylistBtn.dataset.libPlaylist);
                 return;
             }
 
@@ -917,6 +1291,19 @@ function bindProfileInteractions() {
                     profileLibraryQuery[kind] = input.value;
                     renderLibraryTab(kind);
                 });
+            }
+        });
+
+        document.getElementById('playlists-content')?.addEventListener('input', (e) => {
+            if (e.target && e.target.id === 'playlist-ep-search') {
+                playlistEpSearchQuery = e.target.value;
+                const resultsEl = document.getElementById('playlist-ep-results');
+                const pl = activePlaylistDetailId ? getPlaylistById(activePlaylistDetailId) : null;
+                if (resultsEl && pl) {
+                    const html = buildPlaylistSearchResultsHTML(playlistEpSearchQuery, new Set(pl.episodeIds));
+                    resultsEl.innerHTML = html;
+                    resultsEl.style.display = html ? 'flex' : 'none';
+                }
             }
         });
     }

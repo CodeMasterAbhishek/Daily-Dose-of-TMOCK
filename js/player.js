@@ -1,7 +1,7 @@
 /**
  * Watch view player, YouTube IFrame API lifecycle, background geo-probe pool, watch-time tracker, and recommendations.
  */
-import { reportDeadLinkToCloud } from './supabase.js?v=50';
+import { reportDeadLinkToCloud } from './supabase.js?v=52';
 import {
     clearCommentError,
     collapseCommentComposer,
@@ -11,11 +11,12 @@ import {
     updateCommentInsertTimestampLabel,
     updateCommentSubmitButtonState,
     updateComposerIdentity
-} from './comments.js?v=50';
-import { registerFeedHooks, refreshAllSavedButtons, updateCardElementStatus } from './feed.js?v=50';
-import { registerProfileWatchChecker, selectAndPersistAvatar, syncCurrentUserStats, updateFanDashboard } from './profile.js?v=50';
-import { initReactions, loadEpisodeReactions } from './reactions.js?v=50';
-import { initShare, resetShareModalState, updateShareTimestampLabel } from './share.js?v=50';
+} from './comments.js?v=52';
+import { registerFeedHooks, refreshAllSavedButtons, updateCardElementStatus } from './feed.js?v=52';
+import { openSaveToPlaylistModal } from './playlists-ui.js?v=52';
+import { registerProfileWatchChecker, selectAndPersistAvatar, syncCurrentUserStats, updateFanDashboard } from './profile.js?v=52';
+import { initReactions, loadEpisodeReactions } from './reactions.js?v=52';
+import { initShare, resetShareModalState, updateShareTimestampLabel } from './share.js?v=52';
 import {
     getArticleByEpNumber,
     getArticleById,
@@ -26,6 +27,8 @@ import {
     getEpisodeCandidates,
     getExactWatchSeconds,
     getMasterArticlesList,
+    getPlaylistById,
+    getPlaylistsContainingEpisode,
     getTimestamps,
     getUserCountryCode,
     isBlockedInUserCountry,
@@ -42,8 +45,8 @@ import {
     STORAGE_LAST_OPENED,
     STORAGE_TIMESTAMPS,
     toggleSaveEpisode
-} from './storage.js?v=50';
-import { attachImageFallbackHandler, escapeHTML, formatTimestampShort, parseDurationSeconds } from './utils.js?v=50';
+} from './storage.js?v=52';
+import { attachImageFallbackHandler, escapeHTML, formatTimestampShort, parseDurationSeconds } from './utils.js?v=52';
 
 const DEFAULT_PAGE_TITLE = document.title || 'Daily Dose of TMKOC | Taarak Mehta Ka Ooltah Chashmah';
 const PROBE_POOL_SIZE = 3;
@@ -60,6 +63,8 @@ let checkObserver = null;
 let currentModalEpNum = null;
 let savedFeedScrollY = 0;
 let returnViewAfterClose = 'episodes-view';
+let activeQueue = null;
+let playlistsListenerBound = false;
 let pendingManualSeek = { sec: 0, until: 0 };
 let activeWatchTrackerTimer = null;
 let flushTimer = null;
@@ -638,21 +643,172 @@ function clearAutoplayCountdown() {
     if (existing) existing.remove();
 }
 
+function normalizeQueueSpec(spec) {
+    if (!spec || !Array.isArray(spec.episodeIds)) return null;
+    const validIds = spec.episodeIds
+        .map((id) => getArticleById(id) || resolveArticleByParam(id))
+        .filter(Boolean)
+        .map((art) => art.id);
+    if (validIds.length === 0) return null;
+    const idx = Math.max(0, Math.min(validIds.length - 1, Number(spec.startIndex ?? spec.index) || 0));
+    return {
+        id: String(spec.id || spec.sourceType || 'queue'),
+        sourceType: spec.sourceType || 'playlist',
+        title: String(spec.title || 'Playlist').trim() || 'Playlist',
+        episodeIds: validIds,
+        index: idx,
+        returnView: spec.returnView || 'profile-view'
+    };
+}
+
+function getQueueSourceLabel(sourceType) {
+    if (sourceType === 'saved') return 'Saved Queue';
+    if (sourceType === 'storyline') return 'Storyline Arc';
+    return 'Playlist';
+}
+
+function getQueueNeighbors(article) {
+    if (!article) {
+        return { prevArticle: null, prevIdx: -1, nextArticle: null, nextIdx: -1, currentIndex: -1 };
+    }
+    if (activeQueue && Array.isArray(activeQueue.episodeIds) && activeQueue.episodeIds.length > 0) {
+        let idx = activeQueue.index;
+        if (idx < 0 || idx >= activeQueue.episodeIds.length || activeQueue.episodeIds[idx] !== article.id) {
+            idx = activeQueue.episodeIds.indexOf(article.id);
+        }
+        if (idx < 0) idx = 0;
+        const prevIdx = idx > 0 ? idx - 1 : -1;
+        const nextIdx = idx < activeQueue.episodeIds.length - 1 ? idx + 1 : -1;
+        return {
+            prevArticle: prevIdx >= 0 ? getArticleById(activeQueue.episodeIds[prevIdx]) : null,
+            prevIdx,
+            nextArticle: nextIdx >= 0 ? getArticleById(activeQueue.episodeIds[nextIdx]) : null,
+            nextIdx,
+            currentIndex: idx
+        };
+    }
+    return {
+        prevArticle: findAdjacentEpisode(article.epNumber, -1),
+        prevIdx: -1,
+        nextArticle: findAdjacentEpisode(article.epNumber, 1),
+        nextIdx: -1,
+        currentIndex: -1
+    };
+}
+
+function updateWatchPlaylistButton(articleId) {
+    const btn = document.getElementById('ep-playlist-btn');
+    const labelEl = document.getElementById('ep-playlist-label');
+    if (!btn) return;
+    const count = articleId ? getPlaylistsContainingEpisode(articleId).size : 0;
+    btn.classList.toggle('is-active', count > 0);
+    btn.title = count > 0 ? `In ${count} playlist${count === 1 ? '' : 's'} — manage` : 'Add to playlist';
+    if (labelEl) {
+        labelEl.textContent = count > 0 ? `In ${count} Playlist${count === 1 ? '' : 's'}` : 'Playlist';
+    }
+}
+
+function renderWatchQueuePanel(article) {
+    const panel = document.getElementById('watch-queue-panel');
+    if (!panel) return;
+    if (!activeQueue || !article || activeQueue.episodeIds.length === 0) {
+        panel.style.display = 'none';
+        panel.innerHTML = '';
+        return;
+    }
+
+    attachImageFallbackHandler(panel);
+    const neighbors = getQueueNeighbors(article);
+    const activeIdx = neighbors.currentIndex >= 0 ? neighbors.currentIndex : activeQueue.index;
+    activeQueue.index = activeIdx;
+
+    const rowsHTML = activeQueue.episodeIds.map((epId, idx) => {
+        const itemArt = getArticleById(epId);
+        if (!itemArt) return '';
+        const isCurrent = idx === activeIdx;
+        const durInfo = getEffectiveDurationInfo(itemArt);
+        const durLabel = durInfo.isClip ? `${durInfo.timeText} (CLIP)` : (durInfo.timeText || '21:45');
+        return `
+            <button type="button" class="yt-queue-item${isCurrent ? ' is-active' : ''}" data-queue-idx="${idx}" aria-current="${isCurrent ? 'true' : 'false'}">
+                <span class="yt-queue-item__num">${isCurrent ? '▶' : idx + 1}</span>
+                <div class="yt-queue-item__thumb-wrap">
+                    <img src="${escapeHTML(itemArt.image)}" alt="${escapeHTML(itemArt.title)}" loading="lazy" class="yt-queue-item__thumb">
+                    <span class="yt-rec-dur">${escapeHTML(durLabel)}</span>
+                </div>
+                <div class="yt-queue-item__info">
+                    <div class="yt-queue-item__title">${escapeHTML(itemArt.title)}</div>
+                    <span class="yt-queue-item__meta">EP ${itemArt.epNumber}</span>
+                </div>
+            </button>
+        `;
+    }).join('');
+
+    panel.innerHTML = `
+        <div class="yt-queue-header">
+            <div class="yt-queue-header__text">
+                <span class="yt-queue-kicker">${escapeHTML(getQueueSourceLabel(activeQueue.sourceType))}</span>
+                <h3 class="yt-queue-title">${escapeHTML(activeQueue.title)}</h3>
+                <span class="yt-queue-progress">${activeIdx + 1} / ${activeQueue.episodeIds.length}</span>
+            </div>
+            <button type="button" id="watch-queue-exit-btn" class="yt-queue-exit-btn" title="Exit queue playback" aria-label="Exit queue">✕</button>
+        </div>
+        <div class="yt-queue-items" role="list">
+            ${rowsHTML}
+        </div>
+    `;
+    panel.style.display = 'block';
+    const activeItem = panel.querySelector('.yt-queue-item.is-active');
+    if (activeItem && typeof activeItem.scrollIntoView === 'function') {
+        activeItem.scrollIntoView({ block: 'nearest' });
+    }
+}
+
+function syncActiveQueueFromStorage() {
+    if (activeQueue && activeQueue.sourceType === 'playlist') {
+        const fresh = getPlaylistById(activeQueue.id);
+        if (!fresh || fresh.episodeIds.length === 0) {
+            activeQueue = null;
+        } else {
+            activeQueue.title = fresh.name;
+            activeQueue.episodeIds = fresh.episodeIds;
+            const currentId = currentModalArticle ? currentModalArticle.id : null;
+            const newIdx = currentId ? fresh.episodeIds.indexOf(currentId) : 0;
+            activeQueue.index = newIdx >= 0 ? newIdx : Math.min(activeQueue.index, fresh.episodeIds.length - 1);
+        }
+    }
+    if (currentModalArticle && isWatchViewOpen()) {
+        updateWatchPlaylistButton(currentModalArticle.id);
+        renderWatchQueuePanel(currentModalArticle);
+        updateAdjacentNavButtons(currentModalArticle);
+    }
+}
+
 function startAutoplayCountdown(finishedArticle, activeSessionId) {
     clearAutoplayCountdown();
     if (!finishedArticle || localStorage.getItem('autoplayNext') === 'false') return;
-    const nextArticle = findAdjacentEpisode(finishedArticle.epNumber, 1);
+    const { nextArticle, nextIdx } = getQueueNeighbors(finishedArticle);
     if (!nextArticle) return;
+
+    const inQueueMode = Boolean(activeQueue);
+    const openNextFromAutoplay = () => {
+        openCleanPlayer(
+            nextArticle,
+            inQueueMode ? { fromAutoplay: true, keepQueue: true, queueIndex: nextIdx } : { fromAutoplay: true }
+        );
+    };
 
     const viewport = document.querySelector('.tmkoc-video-viewport');
     if (!viewport) {
-        openCleanPlayer(nextArticle, { fromAutoplay: true });
+        openNextFromAutoplay();
         return;
     }
 
     let remaining = AUTOPLAY_COUNTDOWN_SECONDS;
     const upNextDur = getEffectiveDurationInfo(nextArticle);
     const upNextBadgeDur = upNextDur.isClip ? `${upNextDur.timeText} (CLIP)` : upNextDur.timeText;
+    const kickerLabel = inQueueMode
+        ? `Up Next in ${escapeHTML(activeQueue.title)} in <strong id="upnext-countdown-secs">${remaining}</strong>s`
+        : `Up Next in <strong id="upnext-countdown-secs">${remaining}</strong>s`;
     const overlay = document.createElement('div');
     overlay.id = 'autoplay-countdown-overlay';
     overlay.className = 'yt-upnext-overlay';
@@ -660,7 +816,7 @@ function startAutoplayCountdown(finishedArticle, activeSessionId) {
     overlay.setAttribute('aria-label', 'Up Next Autoplay');
     overlay.innerHTML = `
         <div class="yt-upnext-card">
-            <div class="yt-upnext-kicker">Up Next in <strong id="upnext-countdown-secs">${remaining}</strong>s</div>
+            <div class="yt-upnext-kicker">${kickerLabel}</div>
             <div class="yt-upnext-ep">
                 <img src="${escapeHTML(nextArticle.image)}" alt="${escapeHTML(nextArticle.title)}" class="yt-upnext-thumb">
                 <div class="yt-upnext-info">
@@ -683,7 +839,7 @@ function startAutoplayCountdown(finishedArticle, activeSessionId) {
             return;
         }
         clearAutoplayCountdown();
-        openCleanPlayer(nextArticle, { fromAutoplay: true });
+        openNextFromAutoplay();
     };
 
     overlay.querySelector('#upnext-cancel-btn')?.addEventListener('click', clearAutoplayCountdown);
@@ -734,16 +890,18 @@ function findAdjacentEpisode(epNum, dir) {
     return null;
 }
 
-function updateAdjacentNavButtons(epNum) {
+function updateAdjacentNavButtons(articleOrEpNum) {
+    const targetArticle = typeof articleOrEpNum === 'object' ? articleOrEpNum : getArticleByEpNumber(articleOrEpNum);
+    const { prevArticle, nextArticle } = getQueueNeighbors(targetArticle || currentModalArticle);
     const prevBtn = document.getElementById('watch-prev-ep-btn');
     const nextBtn = document.getElementById('watch-next-ep-btn');
     if (prevBtn) {
-        const hasPrev = Boolean(findAdjacentEpisode(epNum, -1));
+        const hasPrev = Boolean(prevArticle);
         prevBtn.disabled = !hasPrev;
         prevBtn.setAttribute('aria-disabled', String(!hasPrev));
     }
     if (nextBtn) {
-        const hasNext = Boolean(findAdjacentEpisode(epNum, 1));
+        const hasNext = Boolean(nextArticle);
         nextBtn.disabled = !hasNext;
         nextBtn.setAttribute('aria-disabled', String(!hasNext));
     }
@@ -1416,6 +1574,39 @@ function bindWatchViewControls() {
         }
     });
 
+    document.getElementById('ep-playlist-btn')?.addEventListener('click', () => {
+        if (!currentModalArticle) return;
+        openSaveToPlaylistModal(currentModalArticle.id);
+    });
+
+    document.getElementById('watch-queue-panel')?.addEventListener('click', (e) => {
+        if (e.target.closest('#watch-queue-exit-btn')) {
+            activeQueue = null;
+            renderWatchQueuePanel(currentModalArticle);
+            if (currentModalArticle) updateAdjacentNavButtons(currentModalArticle);
+            return;
+        }
+        const itemBtn = e.target.closest('.yt-queue-item[data-queue-idx]');
+        if (itemBtn && activeQueue) {
+            const idx = parseInt(itemBtn.dataset.queueIdx, 10);
+            const targetId = activeQueue.episodeIds[idx];
+            const targetArt = targetId ? getArticleById(targetId) : null;
+            if (targetArt) {
+                openCleanPlayer(targetArt, { keepQueue: true, queueIndex: idx });
+            }
+        }
+    });
+
+    if (!playlistsListenerBound) {
+        playlistsListenerBound = true;
+        window.addEventListener('tmkoc:playlists-updated', syncActiveQueueFromStorage);
+        window.addEventListener('tmkoc:library-updated', () => {
+            if (currentModalArticle && isWatchViewOpen()) {
+                updateWatchSaveButton(currentModalArticle.id);
+            }
+        });
+    }
+
     initReactions({ getCurrentArticle: () => currentModalArticle });
     initShare({
         getCurrentArticle: () => currentModalArticle,
@@ -1451,10 +1642,21 @@ export function openCleanPlayer(article, options = {}) {
     playbackSessionId += 1;
     const activeSessionId = playbackSessionId;
 
+    if (options.queue) {
+        activeQueue = normalizeQueueSpec(options.queue);
+    } else if (options.keepQueue && activeQueue) {
+        const nextIdx = Number.isFinite(Number(options.queueIndex))
+            ? Number(options.queueIndex)
+            : activeQueue.episodeIds.indexOf(article.id);
+        activeQueue.index = nextIdx >= 0 ? nextIdx : 0;
+    } else {
+        activeQueue = null;
+    }
+
     const wasWatchOpen = isWatchViewOpen();
     if (!wasWatchOpen) {
         savedFeedScrollY = window.scrollY || 0;
-        returnViewAfterClose = options.returnView || 'episodes-view';
+        returnViewAfterClose = options.returnView || activeQueue?.returnView || 'episodes-view';
     } else if (options.returnView) {
         returnViewAfterClose = options.returnView;
     }
@@ -1501,6 +1703,7 @@ export function openCleanPlayer(article, options = {}) {
 
     resetShareModalState();
     updateWatchSaveButton(article.id);
+    updateWatchPlaylistButton(article.id);
     collapseCommentComposer(true);
     clearCommentError();
     updateComposerIdentity();
@@ -1591,9 +1794,10 @@ export function openCleanPlayer(article, options = {}) {
     syncUrlWithEpisode(article.epNumber, shouldPushHistory);
     updateShareTimestampLabel();
     updateCommentInsertTimestampLabel();
-    updateAdjacentNavButtons(article.epNumber);
+    updateAdjacentNavButtons(article);
     loadEpisodeReactions(article.id);
     loadEpisodeComments(article.id, true);
+    renderWatchQueuePanel(article);
     renderWatchRecommendations(article);
 
     window.scrollTo({ top: 0, behavior: 'auto' });
@@ -1827,6 +2031,8 @@ window.closeCleanPlayer = function(closeOptions = {}) {
     currentModalArticle = null;
     currentModalEpNum = null;
     currentActiveEpId = null;
+    activeQueue = null;
+    renderWatchQueuePanel(null);
     pendingManualSeek = { sec: 0, until: 0 };
     currentCandidates = [];
     currentActiveCandidate = null;
@@ -1848,10 +2054,28 @@ window.toggleAutoplay = function(checked) {
     }
 };
 
+window.playQueue = function(spec) {
+    const normalized = normalizeQueueSpec(spec);
+    if (!normalized) return false;
+    const firstArt = getArticleById(normalized.episodeIds[normalized.index]);
+    if (!firstArt) return false;
+    openCleanPlayer(firstArt, {
+        queue: normalized,
+        returnView: normalized.returnView
+    });
+    return true;
+};
+
 window.navCleanEp = function(dir) {
-    const targetArticle = findAdjacentEpisode(currentModalEpNum, dir);
+    if (!currentModalArticle) return;
+    const neighbors = getQueueNeighbors(currentModalArticle);
+    const targetArticle = dir < 0 ? neighbors.prevArticle : neighbors.nextArticle;
+    const nextQueueIdx = dir < 0 ? neighbors.prevIdx : neighbors.nextIdx;
     if (targetArticle) {
-        openCleanPlayer(targetArticle);
+        openCleanPlayer(
+            targetArticle,
+            activeQueue ? { keepQueue: true, queueIndex: nextQueueIdx } : {}
+        );
     }
 };
 

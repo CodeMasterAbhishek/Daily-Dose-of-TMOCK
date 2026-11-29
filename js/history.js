@@ -6,7 +6,7 @@ import {
     getEffectiveDurationInfo,
     getWatchHistory,
     removeWatchHistoryItem
-} from './storage.js?v=50';
+} from './storage.js?v=52';
 import {
     attachImageFallbackHandler,
     escapeHTML,
@@ -14,7 +14,7 @@ import {
     getRelativeTime,
     parseDurationSeconds,
     showCustomToast
-} from './utils.js?v=50';
+} from './utils.js?v=52';
 
 let activeHistoryFilter = 'all';
 let activeHistoryQuery = '';

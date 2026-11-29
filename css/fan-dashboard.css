@@ -1655,25 +1655,29 @@
     gap: 14px;
   }
   .ig-stats-row {
-    gap: 12px 18px;
+    gap: 8px 14px;
+    padding-top: 10px;
   }
   .profile-tabs {
     width: 100%;
     justify-content: space-between;
-    gap: 4px;
+    gap: 3px;
   }
   .profile-tab {
     flex: 1 1 0;
     min-width: 0;
     justify-content: center;
     gap: 4px;
-    padding: 8px 6px;
-    font-size: 11.5px;
+    padding: 8px 4px;
+    font-size: 11px;
   }
   .profile-tab svg {
-    width: 13px;
-    height: 13px;
+    width: 12px;
+    height: 12px;
     flex-shrink: 0;
+  }
+  .profile-tab__suffix {
+    display: none;
   }
   .profile-tab__count {
     padding: 1px 5px;
@@ -1682,6 +1686,485 @@
   .profile-subbar .history-search-wrap {
     width: 100%;
   }
+  .playlist-track-row {
+    flex-wrap: wrap;
+  }
+  .playlist-track-row__controls {
+    width: 100%;
+    justify-content: flex-end;
+    padding-top: 4px;
+  }
+}
+
+/* ================================================================
+   PHASE 3: PROFILE PLAYLISTS TAB, DETAIL MANAGER & CHECKLIST MODAL
+   ================================================================ */
+.profile-subbar__left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.profile-play-all-btn {
+  padding: 6px 12px;
+  font-size: 12px;
+  border-radius: 8px;
+}
+
+.profile-card-pl-btn {
+  width: auto;
+  height: auto;
+  border-radius: 6px;
+  padding: 2px 7px;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.playlist-card__cover-btn {
+  padding: 0;
+  border: none;
+  width: 100%;
+  cursor: pointer;
+}
+
+.playlist-cover-collage {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  grid-template-rows: 1fr 1fr;
+  gap: 2px;
+  background: var(--bg-primary);
+}
+
+.playlist-cover-collage img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.playlist-cover-single {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.playlist-cover-empty {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-secondary);
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.12), rgba(59, 130, 246, 0.1));
+}
+
+.playlist-card__mini-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.pl-mini-icon-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  border: 1px solid var(--border-color);
+  background: var(--bg-primary);
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.pl-mini-icon-btn:hover {
+  color: var(--text-primary);
+  border-color: var(--text-secondary);
+}
+
+.pl-mini-icon-btn--danger:hover {
+  color: #ef4444;
+  border-color: rgba(239, 68, 68, 0.4);
+}
+
+.playlist-card__title-btn {
+  background: transparent;
+  border: none;
+  padding: 0;
+  color: inherit;
+  font-family: inherit;
+  font-size: inherit;
+  font-weight: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.playlist-card__title-btn:hover {
+  text-decoration: underline;
+}
+
+.playlist-card__desc {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--text-secondary);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* Playlist Detail Manager */
+.playlist-detail-view {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.playlist-detail-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.playlist-detail-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.pl-delete-btn:hover {
+  color: #ef4444;
+  border-color: rgba(239, 68, 68, 0.45);
+}
+
+.playlist-detail-banner {
+  padding: 18px 20px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  border-radius: 16px;
+}
+
+.playlist-detail-banner__kicker {
+  font-size: 11.5px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #f59e0b;
+  margin-bottom: 4px;
+}
+
+.playlist-detail-banner__title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 900;
+  color: var(--text-primary);
+}
+
+.playlist-detail-banner__desc {
+  margin: 6px 0 0;
+  font-size: 13.5px;
+  color: var(--text-secondary);
+  line-height: 1.45;
+}
+
+.playlist-quick-add {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.playlist-ep-search-wrap {
+  width: 100%;
+  max-width: 520px;
+}
+
+.pl-quick-results {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-width: 520px;
+  padding: 10px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  border-radius: 12px;
+}
+
+.pl-quick-search-empty {
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  padding: 6px 8px;
+}
+
+.pl-quick-result-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: var(--bg-primary);
+}
+
+.pl-quick-result-ep {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #f59e0b;
+  flex-shrink: 0;
+}
+
+.pl-quick-result-title {
+  flex: 1;
+  min-width: 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pl-quick-result-row .ig-action-btn {
+  padding: 5px 10px;
+  font-size: 11.5px;
+}
+
+.playlist-tracks {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.playlist-track-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  border-radius: 14px;
+  transition: border-color 0.14s ease;
+}
+
+.playlist-track-row:hover {
+  border-color: rgba(245, 158, 11, 0.35);
+}
+
+.playlist-track-row__num {
+  width: 22px;
+  text-align: center;
+  font-size: 12.5px;
+  font-weight: 800;
+  color: var(--text-secondary);
+  flex-shrink: 0;
+}
+
+.playlist-track-row__thumb-btn {
+  position: relative;
+  width: 112px;
+  aspect-ratio: 16 / 9;
+  padding: 0;
+  border: none;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #0f172a;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.playlist-track-row__thumb {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.playlist-track-row__info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.playlist-track-row__meta {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.playlist-track-row__title {
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.playlist-track-row__title:hover {
+  text-decoration: underline;
+}
+
+.playlist-track-row__controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.pl-icon-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  border: 1px solid var(--border-color);
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.pl-icon-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.pl-icon-btn--play {
+  background: #f59e0b;
+  color: #0b0f19;
+  border-color: #f59e0b;
+}
+
+.pl-icon-btn--danger:hover:not(:disabled) {
+  color: #ef4444;
+  border-color: rgba(239, 68, 68, 0.45);
+}
+
+/* Save to Playlist Checklist Modal */
+.stp-modal-card {
+  max-width: 420px;
+}
+
+.stp-episode-subtitle {
+  margin: 0 0 14px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stp-section-wrap {
+  background: var(--bg-primary);
+  border: 1px solid var(--border-color);
+  border-radius: 12px;
+  padding: 6px;
+}
+
+.stp-divider {
+  height: 1px;
+  background: var(--border-color);
+  margin: 4px 6px;
+}
+
+.stp-playlists-list {
+  max-height: 220px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.stp-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background 0.12s ease;
+}
+
+.stp-row:hover {
+  background: var(--bg-secondary);
+}
+
+.stp-checkbox {
+  width: 17px;
+  height: 17px;
+  accent-color: #f59e0b;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.stp-row-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stp-row-count {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--text-secondary);
+  flex-shrink: 0;
+}
+
+.stp-empty {
+  padding: 12px 10px;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  text-align: center;
+  line-height: 1.45;
+}
+
+.stp-footer {
+  margin-top: 14px;
+}
+
+.stp-new-toggle-btn {
+  width: 100%;
+  justify-content: center;
+}
+
+.stp-create-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.stp-create-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.stp-create-actions .name-prompt-btn {
+  flex: 1;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1693,7 +2176,9 @@
   .ig-avatar-edit-btn,
   .ig-action-btn,
   .profile-tab,
-  .ig-stat--btn {
+  .ig-stat--btn,
+  .playlist-track-row,
+  .stp-row {
     transition: none;
   }
 }

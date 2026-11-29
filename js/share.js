@@ -1,7 +1,7 @@
 /**
  * Watch page Share modal, timestamp deep links, clipboard copy, and social routing.
  */
-import { formatTimestampShort, showCustomToast } from './utils.js?v=50';
+import { formatTimestampShort, showCustomToast } from './utils.js?v=52';
 
 let getCurrentArticleFn = () => null;
 let getCurrentSecondsFn = () => 0;

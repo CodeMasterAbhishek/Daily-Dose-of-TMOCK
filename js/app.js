@@ -1,15 +1,15 @@
-import { fetchNewsData, fetchStorylines } from './api.js?v=51';
-import { refreshAllRenderedCards, renderArticles, renderStorylinesGrid } from './feed.js?v=51';
-import { initHistoryView, renderWatchHistoryView } from './history.js?v=51';
-import { initPlayer, playEpisodeByParam } from './player.js?v=51';
-import { initNamePromptModal, registerProfileHooks, updateFanDashboard } from './profile.js?v=51';
+import { fetchNewsData, fetchStorylines } from './api.js?v=52';
+import { refreshAllRenderedCards, renderArticles, renderStorylinesGrid } from './feed.js?v=52';
+import { initHistoryView, renderWatchHistoryView } from './history.js?v=52';
+import { initPlayer, playEpisodeByParam } from './player.js?v=52';
+import { initNamePromptModal, registerProfileHooks, updateFanDashboard } from './profile.js?v=52';
 import {
     getCompletedWatchedList,
     initializeIpCache,
     registerMasterArticles,
     registerMasterStorylines
-} from './storage.js?v=50';
-import { parseDurationSeconds } from './utils.js?v=50';
+} from './storage.js?v=52';
+import { parseDurationSeconds } from './utils.js?v=52';
 
 // Setup current year in footer
 const yearEl = document.getElementById('year');
@@ -84,11 +84,16 @@ const profileBtn = document.getElementById('profile-btn');
 async function init() {
     initPlayer();
     const navigateHomeEpisodes = () => {
+        activeStorylineArc = null;
+        currentCategory = 'all';
+        sessionStorage.setItem('currentCategory', 'all');
         switchTopView('episodes-view');
         const filterChips = document.querySelectorAll('.filters .chip');
         filterChips.forEach(c => c.classList.remove('active'));
         const allChip = document.querySelector('.chip[data-category="all"]');
         if (allChip) allChip.classList.add('active');
+        currentPage = 1;
+        stateVersion++;
         renderPage(false);
     };
     initHistoryView({ onBrowseEpisodes: navigateHomeEpisodes });
@@ -212,6 +217,51 @@ function getFilteredAndRankedArticles() {
 
 
 
+function getArcArticlesChronological(arc) {
+    if (!arc) return [];
+    return allArticles
+        .filter((a) => a.epNumber >= arc.startEp && a.epNumber <= arc.endEp)
+        .sort((a, b) => a.epNumber - b.epNumber);
+}
+
+function updateStorylineBanner() {
+    const bar = document.getElementById('storyline-active-bar');
+    if (!bar) return;
+    if (!activeStorylineArc) {
+        bar.style.display = 'none';
+        return;
+    }
+    const arcEps = getArcArticlesChronological(activeStorylineArc);
+    const titleEl = document.getElementById('storyline-active-title');
+    const subEl = document.getElementById('storyline-active-sub');
+    const playBtn = document.getElementById('storyline-play-all-btn');
+
+    if (titleEl) titleEl.textContent = activeStorylineArc.title || 'Storyline Arc';
+    if (subEl) {
+        const countLabel = arcEps.length === 1 ? '1 episode' : `${arcEps.length} episodes`;
+        subEl.textContent = `EP ${activeStorylineArc.startEp} – EP ${activeStorylineArc.endEp} • ${countLabel}`;
+    }
+    if (playBtn) {
+        playBtn.disabled = arcEps.length === 0;
+    }
+    bar.style.display = 'flex';
+}
+
+window.playStorylineArc = function(arcId) {
+    const arc = (window.allStorylinesMap && window.allStorylinesMap[arcId]) || allStorylines.find((a) => a.id === arcId);
+    if (!arc) return;
+    const arcEps = getArcArticlesChronological(arc);
+    if (arcEps.length === 0) return;
+    window.playQueue?.({
+        id: arc.id,
+        sourceType: 'storyline',
+        title: arc.title || 'Storyline Arc',
+        episodeIds: arcEps.map((e) => e.id),
+        startIndex: 0,
+        returnView: 'episodes-view'
+    });
+};
+
 function renderPage(append = false) {
     if (!append) {
         window.scrollTo(0, 0);
@@ -227,6 +277,7 @@ function renderPage(append = false) {
     }
 
     if (currentCategory === 'storylines' && !activeStorylineArc) {
+        updateStorylineBanner();
         let sortedStorylines = [...allStorylines];
 
         if (currentSort === 'random') {
@@ -258,6 +309,7 @@ function renderPage(append = false) {
         return;
     }
 
+    updateStorylineBanner();
     const filteredArticles = getFilteredAndRankedArticles();
 
     const startIndex = (currentPage - 1) * ITEMS_PER_PAGE;
@@ -273,9 +325,27 @@ function renderPage(append = false) {
     }
 }
 
-// Storyline Selection Listener
+// Storyline Selection Listener & Banner Controls
 window.addEventListener('selectStorylineArc', (e) => {
     activeStorylineArc = e.detail;
+    currentPage = 1;
+    stateVersion++;
+    renderPage(false);
+});
+
+document.getElementById('storyline-play-all-btn')?.addEventListener('click', () => {
+    if (activeStorylineArc) {
+        window.playStorylineArc?.(activeStorylineArc.id);
+    }
+});
+
+document.getElementById('storyline-back-btn')?.addEventListener('click', () => {
+    activeStorylineArc = null;
+    currentCategory = 'storylines';
+    sessionStorage.setItem('currentCategory', 'storylines');
+    document.querySelectorAll('.filters .chip').forEach((c) => {
+        c.classList.toggle('active', c.getAttribute('data-category') === 'storylines');
+    });
     currentPage = 1;
     stateVersion++;
     renderPage(false);
