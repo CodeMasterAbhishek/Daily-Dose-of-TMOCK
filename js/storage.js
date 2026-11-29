@@ -16,7 +16,11 @@ export const STORAGE_STREAK = 'tmkoc_streak_data';
 export const STORAGE_ACTIVITY = 'tmkoc_activity_log';
 export const STORAGE_LAST_OPENED = 'tmkoc_last_opened';
 export const STORAGE_WATCH_HISTORY = 'tmkoc_watch_history';
+export const STORAGE_BIO = 'tmkoc_user_bio';
+export const STORAGE_FAVORITE_TAG = 'tmkoc_favorite_tag';
+export const STORAGE_SAVED_EPISODES = 'tmkoc_saved_episodes';
 const MAX_WATCH_HISTORY = 250;
+const MAX_SAVED_EPISODES = 500;
 
 const allArticlesMap = {};
 const masterEpNumberMap = {};
@@ -327,6 +331,153 @@ export function removeWatchHistoryItem(id) {
 export function clearWatchHistory() {
     writeWatchHistoryRaw([]);
     notifyWatchHistoryUpdated();
+}
+
+export function getUserBio() {
+    try {
+        return (localStorage.getItem(STORAGE_BIO) || '').trim();
+    } catch (e) {
+        return '';
+    }
+}
+
+export function setUserBio(bio) {
+    try {
+        const clean = String(bio || '').trim().slice(0, 140);
+        if (clean) {
+            localStorage.setItem(STORAGE_BIO, clean);
+        } else {
+            localStorage.removeItem(STORAGE_BIO);
+        }
+        return clean;
+    } catch (e) {
+        return '';
+    }
+}
+
+export function getUserFavoriteTag() {
+    try {
+        return (localStorage.getItem(STORAGE_FAVORITE_TAG) || '').trim();
+    } catch (e) {
+        return '';
+    }
+}
+
+export function setUserFavoriteTag(tag) {
+    try {
+        const clean = String(tag || '').trim().slice(0, 40);
+        if (clean) {
+            localStorage.setItem(STORAGE_FAVORITE_TAG, clean);
+        } else {
+            localStorage.removeItem(STORAGE_FAVORITE_TAG);
+        }
+        return clean;
+    } catch (e) {
+        return '';
+    }
+}
+
+export function notifyLibraryUpdated() {
+    try {
+        window.dispatchEvent(new CustomEvent('tmkoc:library-updated'));
+    } catch (e) {}
+}
+
+function readSavedEpisodesRaw() {
+    try {
+        const raw = JSON.parse(localStorage.getItem(STORAGE_SAVED_EPISODES) || '[]');
+        return Array.isArray(raw) ? raw : [];
+    } catch (e) {
+        return [];
+    }
+}
+
+function writeSavedEpisodesRaw(entries) {
+    try {
+        localStorage.setItem(STORAGE_SAVED_EPISODES, JSON.stringify(entries.slice(0, MAX_SAVED_EPISODES)));
+    } catch (e) {}
+}
+
+export function isEpisodeSaved(id) {
+    if (!id) return false;
+    const article = getArticleById(id) || resolveArticleByParam(id);
+    const canonicalId = article ? article.id : String(id);
+    return readSavedEpisodesRaw().some((item) => item && item.id === canonicalId);
+}
+
+export function toggleSaveEpisode(id) {
+    if (!id) return false;
+    const article = getArticleById(id) || resolveArticleByParam(id);
+    const canonicalId = article ? article.id : String(id);
+    const epNumber = article ? article.epNumber : (parseInt(String(canonicalId).replace(/\D+/g, ''), 10) || 0);
+    const list = readSavedEpisodesRaw();
+    const existsIdx = list.findIndex((item) => item && item.id === canonicalId);
+    let savedNow = false;
+    if (existsIdx >= 0) {
+        list.splice(existsIdx, 1);
+        savedNow = false;
+    } else {
+        list.unshift({
+            id: canonicalId,
+            epNumber,
+            savedAt: new Date().toISOString()
+        });
+        savedNow = true;
+    }
+    writeSavedEpisodesRaw(list);
+    notifyLibraryUpdated();
+    return savedNow;
+}
+
+export function getSavedEpisodes() {
+    const timestamps = getTimestamps();
+    const completedSet = new Set(getCompletedWatchedList());
+    const completedShortsSet = new Set(getCompletedShortsList());
+    return readSavedEpisodesRaw()
+        .map((item) => {
+            if (!item || !item.id) return null;
+            const article = getArticleById(item.id) || resolveArticleByParam(item.epNumber || item.id);
+            if (!article) return null;
+            return {
+                id: article.id,
+                epNumber: article.epNumber,
+                savedAt: item.savedAt || '',
+                durationSecs: Math.max(0, Math.floor(Number(timestamps[article.id]) || 0)),
+                completed: completedSet.has(article.id),
+                isShortCompleted: completedShortsSet.has(article.id) && !completedSet.has(article.id),
+                article
+            };
+        })
+        .filter(Boolean);
+}
+
+export function getLikedEpisodes() {
+    let map = {};
+    try {
+        map = JSON.parse(localStorage.getItem('tmkoc_episode_reactions') || '{}');
+    } catch (e) {
+        map = {};
+    }
+    if (!map || typeof map !== 'object' || Array.isArray(map)) return [];
+    const timestamps = getTimestamps();
+    const completedSet = new Set(getCompletedWatchedList());
+    const completedShortsSet = new Set(getCompletedShortsList());
+    return Object.entries(map)
+        .filter(([, vote]) => Number(vote) === 1)
+        .map(([id]) => {
+            const article = getArticleById(id) || resolveArticleByParam(id);
+            if (!article) return null;
+            return {
+                id: article.id,
+                epNumber: article.epNumber,
+                durationSecs: Math.max(0, Math.floor(Number(timestamps[article.id]) || 0)),
+                completed: completedSet.has(article.id),
+                isShortCompleted: completedShortsSet.has(article.id) && !completedSet.has(article.id),
+                article
+            };
+        })
+        .filter(Boolean)
+        .sort((a, b) => b.epNumber - a.epNumber);
 }
 
 export function getCurrentCommentHandle() {

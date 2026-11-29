@@ -12,7 +12,7 @@ import {
     updateCommentSubmitButtonState,
     updateComposerIdentity
 } from './comments.js?v=50';
-import { registerFeedHooks, updateCardElementStatus } from './feed.js?v=50';
+import { registerFeedHooks, refreshAllSavedButtons, updateCardElementStatus } from './feed.js?v=50';
 import { registerProfileWatchChecker, selectAndPersistAvatar, syncCurrentUserStats, updateFanDashboard } from './profile.js?v=50';
 import { initReactions, loadEpisodeReactions } from './reactions.js?v=50';
 import { initShare, resetShareModalState, updateShareTimestampLabel } from './share.js?v=50';
@@ -29,6 +29,7 @@ import {
     getTimestamps,
     getUserCountryCode,
     isBlockedInUserCountry,
+    isEpisodeSaved,
     isVideoKnownAvailable,
     isVideoKnownUnavailable,
     logActivity,
@@ -39,7 +40,8 @@ import {
     setCheckerCache,
     STORAGE_EXACT_WATCH_SECONDS,
     STORAGE_LAST_OPENED,
-    STORAGE_TIMESTAMPS
+    STORAGE_TIMESTAMPS,
+    toggleSaveEpisode
 } from './storage.js?v=50';
 import { attachImageFallbackHandler, escapeHTML, formatTimestampShort, parseDurationSeconds } from './utils.js?v=50';
 
@@ -1380,6 +1382,17 @@ function renderWatchRecommendations(article) {
     listEl.innerHTML = html || '<div class="tmkoc-comments-empty">More episodes coming soon!</div>';
 }
 
+function updateWatchSaveButton(articleId) {
+    const saveBtn = document.getElementById('ep-save-btn');
+    const saveLabel = document.getElementById('ep-save-label');
+    if (!saveBtn) return;
+    const saved = Boolean(articleId && isEpisodeSaved(articleId));
+    saveBtn.classList.toggle('is-active', saved);
+    saveBtn.setAttribute('aria-pressed', saved ? 'true' : 'false');
+    saveBtn.title = saved ? 'Remove from Saved' : 'Save episode for later';
+    if (saveLabel) saveLabel.textContent = saved ? 'Saved' : 'Save';
+}
+
 function bindWatchViewControls() {
     const watchView = document.getElementById('watch-view');
     if (!watchView || watchView.dataset.watchBound) return;
@@ -1387,6 +1400,20 @@ function bindWatchViewControls() {
 
     document.getElementById('watch-back-btn')?.addEventListener('click', () => {
         window.closeCleanPlayer();
+    });
+
+    document.getElementById('ep-save-btn')?.addEventListener('click', () => {
+        if (!currentModalArticle) return;
+        toggleSaveEpisode(currentModalArticle.id);
+        updateWatchSaveButton(currentModalArticle.id);
+        refreshAllSavedButtons();
+        const saveBtn = document.getElementById('ep-save-btn');
+        if (saveBtn) {
+            saveBtn.classList.remove('is-popping');
+            void saveBtn.offsetWidth;
+            saveBtn.classList.add('is-popping');
+            setTimeout(() => saveBtn.classList.remove('is-popping'), 280);
+        }
     });
 
     initReactions({ getCurrentArticle: () => currentModalArticle });
@@ -1473,6 +1500,7 @@ export function openCleanPlayer(article, options = {}) {
     }
 
     resetShareModalState();
+    updateWatchSaveButton(article.id);
     collapseCommentComposer(true);
     clearCommentError();
     updateComposerIdentity();
@@ -1735,6 +1763,7 @@ window.closeCleanPlayer = function(closeOptions = {}) {
         const profileView = document.getElementById('profile-view');
         const historyView = document.getElementById('history-view');
         const historyBtn = document.getElementById('history-btn');
+        const profileBtn = document.getElementById('profile-btn');
 
         if (targetReturnView === 'history-view' && historyView) {
             if (episodesView) episodesView.style.display = 'none';
@@ -1743,6 +1772,15 @@ window.closeCleanPlayer = function(closeOptions = {}) {
             historyView.style.display = 'block';
             document.querySelectorAll('.chip').forEach((c) => c.classList.remove('active'));
             if (historyBtn) historyBtn.classList.add('active');
+            window.scrollTo({ top: savedFeedScrollY || 0, behavior: 'auto' });
+        } else if (targetReturnView === 'profile-view' && profileView) {
+            if (episodesView) episodesView.style.display = 'none';
+            if (dashboardView) dashboardView.style.display = 'none';
+            if (historyView) historyView.style.display = 'none';
+            profileView.style.display = 'block';
+            document.querySelectorAll('.chip').forEach((c) => c.classList.remove('active'));
+            if (profileBtn) profileBtn.classList.add('active');
+            updateFanDashboard();
             window.scrollTo({ top: savedFeedScrollY || 0, behavior: 'auto' });
         } else {
             if (episodesView) episodesView.style.display = 'block';

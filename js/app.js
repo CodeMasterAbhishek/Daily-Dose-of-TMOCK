@@ -1,8 +1,8 @@
-import { fetchNewsData, fetchStorylines } from './api.js?v=50';
-import { refreshAllRenderedCards, renderArticles, renderStorylinesGrid } from './feed.js?v=50';
-import { initHistoryView, renderWatchHistoryView } from './history.js?v=50';
-import { initPlayer, playEpisodeByParam } from './player.js?v=50';
-import { initNamePromptModal, updateFanDashboard } from './profile.js?v=50';
+import { fetchNewsData, fetchStorylines } from './api.js?v=51';
+import { refreshAllRenderedCards, renderArticles, renderStorylinesGrid } from './feed.js?v=51';
+import { initHistoryView, renderWatchHistoryView } from './history.js?v=51';
+import { initPlayer, playEpisodeByParam } from './player.js?v=51';
+import { initNamePromptModal, registerProfileHooks, updateFanDashboard } from './profile.js?v=51';
 import {
     getCompletedWatchedList,
     initializeIpCache,
@@ -83,16 +83,16 @@ const profileBtn = document.getElementById('profile-btn');
 // Main Initialization
 async function init() {
     initPlayer();
-    initHistoryView({
-        onBrowseEpisodes: () => {
-            switchTopView('episodes-view');
-            const filterChips = document.querySelectorAll('.filters .chip');
-            filterChips.forEach(c => c.classList.remove('active'));
-            const allChip = document.querySelector('.chip[data-category="all"]');
-            if (allChip) allChip.classList.add('active');
-            renderPage(false);
-        }
-    });
+    const navigateHomeEpisodes = () => {
+        switchTopView('episodes-view');
+        const filterChips = document.querySelectorAll('.filters .chip');
+        filterChips.forEach(c => c.classList.remove('active'));
+        const allChip = document.querySelector('.chip[data-category="all"]');
+        if (allChip) allChip.classList.add('active');
+        renderPage(false);
+    };
+    initHistoryView({ onBrowseEpisodes: navigateHomeEpisodes });
+    registerProfileHooks({ onBrowseEpisodes: navigateHomeEpisodes });
     const filterChips = document.querySelectorAll('.chip');
     filterChips.forEach(c => c.classList.remove('active'));
     const activeChip = document.querySelector(`.chip[data-category="${currentCategory}"]`);

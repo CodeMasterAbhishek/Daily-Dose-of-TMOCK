@@ -160,6 +160,52 @@ html {
   transform: scale(1.05);
 }
 
+.card-save-btn {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 3;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(15, 23, 42, 0.72);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.16s ease, transform 0.14s ease, background-color 0.16s ease, color 0.16s ease;
+}
+
+.card:hover .card-save-btn,
+.card-save-btn:focus-visible,
+.card-save-btn.is-saved {
+  opacity: 1;
+}
+
+.card-save-btn:hover {
+  transform: scale(1.08);
+  background: rgba(15, 23, 42, 0.92);
+}
+
+.card-save-btn.is-saved {
+  background: #f59e0b;
+  color: #0b0f19;
+  border-color: #fbbf24;
+}
+
+.card-save-btn.is-saved svg {
+  fill: currentColor;
+}
+
+@media (hover: none) {
+  .card-save-btn {
+    opacity: 0.92;
+  }
+}
+
 .card-content {
   padding: var(--space-xl);
   flex-grow: 1;
@@ -1082,6 +1128,20 @@ a:focus-visible {
 
 .tmkoc-like-btn.is-active .tmkoc-action-icon,
 .tmkoc-dislike-btn.is-active .tmkoc-action-icon {
+  fill: currentColor;
+}
+
+.tmkoc-save-btn.is-active {
+  color: #b45309;
+  background: rgba(245, 158, 11, 0.16);
+}
+
+[data-theme="dark"] .tmkoc-save-btn.is-active {
+  color: #fbbf24;
+  background: rgba(251, 191, 36, 0.18);
+}
+
+.tmkoc-save-btn.is-active .tmkoc-action-icon {
   fill: currentColor;
 }
 

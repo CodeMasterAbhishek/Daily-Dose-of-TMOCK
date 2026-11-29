@@ -7,6 +7,7 @@ import {
     setCachedEpisodeReactionSummary,
     setEpisodeReaction
 } from './supabase.js?v=50';
+import { notifyLibraryUpdated } from './storage.js?v=50';
 import { formatCompactCount } from './utils.js?v=50';
 
 const reactionRequestSeq = {};
@@ -90,6 +91,7 @@ async function handleEpisodeReactionClick(vote) {
     reactionRequestSeq[epId] = seq;
 
     const result = await setEpisodeReaction(epId, nextVote);
+    notifyLibraryUpdated();
     const latest = getCurrentArticleFn();
     if (reactionRequestSeq[epId] === seq && latest && latest.id === epId) {
         renderReactionBar(result);

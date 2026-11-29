@@ -9,7 +9,9 @@ import {
     getCompletedShortsList,
     getCompletedWatchedList,
     getEffectiveDurationInfo,
-    getTimestamps
+    getTimestamps,
+    isEpisodeSaved,
+    toggleSaveEpisode
 } from './storage.js?v=50';
 
 let feedHooks = {
@@ -44,6 +46,18 @@ export function updateCardElementStatus(article) {
         if (durationBadge) {
             durationBadge.innerHTML = getDurationBadgeHTML(article) || '21:45';
         }
+    } catch (e) {}
+}
+
+export function refreshAllSavedButtons() {
+    try {
+        document.querySelectorAll('.card-save-btn[data-save-ep-id]').forEach((btn) => {
+            const id = btn.dataset.saveEpId;
+            const saved = isEpisodeSaved(id);
+            btn.classList.toggle('is-saved', saved);
+            btn.setAttribute('aria-pressed', saved ? 'true' : 'false');
+            btn.title = saved ? 'Remove from Saved' : 'Save to Watch Later';
+        });
     } catch (e) {}
 }
 
@@ -94,11 +108,15 @@ function createCardHTML(article, context = null) {
     const progressPercent = savedTimeSec ? Math.min(100, Math.round((savedTimeSec / epSecs) * 100)) : 0;
     const epHref = `?ep=${encodeURIComponent(article.epNumber)}`;
     const safeId = escapeHTML(article.id);
+    const saved = context && context.savedSet ? context.savedSet.has(article.id) : isEpisodeSaved(article.id);
 
     return `
         <article class="card ${readClass} ${unavailableClass}" data-id="${safeId}" data-category="${escapeHTML(article.category).toLowerCase()}">
             <a href="${epHref}" class="card-img-wrap" data-play-ep-id="${safeId}">
                 <img src="${escapeHTML(imageUrl)}" alt="${escapeHTML(article.title)}" loading="lazy" class="card-img">
+                <button type="button" class="card-save-btn${saved ? ' is-saved' : ''}" data-save-ep-id="${safeId}" aria-pressed="${saved ? 'true' : 'false'}" title="${saved ? 'Remove from Saved' : 'Save to Watch Later'}" aria-label="Save Episode ${article.epNumber}">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path></svg>
+                </button>
                 <span class="card-duration-badge">${displayDuration || '21:45'}</span>
                 ${progressPercent > 0 ? `<div class="card-progress-container"><div class="card-progress-bar" style="width: ${progressPercent}%;"></div></div>` : ''}
             </a>
@@ -124,6 +142,15 @@ function ensureContainerListeners(container) {
     let hoverPrecheckTimer = null;
 
     container.addEventListener('click', (e) => {
+        const saveTrigger = e.target.closest('[data-save-ep-id]');
+        if (saveTrigger) {
+            e.preventDefault();
+            e.stopPropagation();
+            toggleSaveEpisode(saveTrigger.dataset.saveEpId);
+            refreshAllSavedButtons();
+            return;
+        }
+
         const epTrigger = e.target.closest('a[data-play-ep-id]');
         if (epTrigger) {
             if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) {
@@ -198,7 +225,14 @@ export function renderArticles(articles, containerId, append = false) {
     const completedShortsSet = new Set(getCompletedShortsList());
     const cache = getCheckerCache();
     const timestamps = getTimestamps();
-    const context = { completedSet, completedShortsSet, cache, timestamps };
+    let savedSet = new Set();
+    try {
+        const rawSaved = JSON.parse(localStorage.getItem('tmkoc_saved_episodes') || '[]');
+        if (Array.isArray(rawSaved)) {
+            savedSet = new Set(rawSaved.map(item => String(item && typeof item === 'object' ? item.id : item)));
+        }
+    } catch { }
+    const context = { completedSet, completedShortsSet, cache, timestamps, savedSet };
 
     articles.forEach((article) => {
         tempDiv.innerHTML = createCardHTML(article, context);
@@ -249,8 +283,9 @@ export function renderStorylinesGrid(storylines, containerId) {
                 <span class="card-duration-badge" style="background: rgba(15,23,42,0.85); font-weight: 800;">${arc.totalEpisodes} EPISODES</span>
             </div>
             <div class="card-content">
-                <div class="card-meta">
+                <div class="card-meta" style="display: flex; align-items: center; justify-content: space-between;">
                     <span class="card-source" style="font-weight: 800; color: var(--text-primary); text-transform: uppercase;">EP ${arc.startEp} TO EP ${arc.endEp}</span>
+                    ${arc.rating ? `<span class="card-source" style="font-weight: 800; color: #f59e0b; background: rgba(245,158,11,0.12); padding: 2px 6px; border-radius: 4px; font-size: 11px;">⭐ ${arc.rating}/10</span>` : ''}
                 </div>
                 <h2 class="card-title" style="margin-top: 4px;">
                     <a href="#storyline-${encodeURIComponent(arc.id)}" data-arc-id="${escapeHTML(arc.id)}">${escapeHTML(arc.title)}</a>
@@ -264,3 +299,5 @@ export function renderStorylinesGrid(storylines, containerId) {
 
     container.appendChild(fragment);
 }
+
+window.addEventListener('tmkoc:library-updated', refreshAllSavedButtons);

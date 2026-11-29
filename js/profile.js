@@ -8,6 +8,7 @@ import {
     isHandleTaken,
     isSupabaseConfigured,
     saveUserAvatarToCloud,
+    setEpisodeReaction,
     syncUserToCloud
 } from './supabase.js?v=50';
 import {
@@ -24,19 +25,40 @@ import {
     getCompletedShortsList,
     getCompletedWatchedList,
     getCurrentCommentHandle,
+    getEffectiveDurationInfo,
     getExactWatchSeconds,
     getFanLevel,
+    getLikedEpisodes,
+    getSavedEpisodes,
     getStreakData,
     getTimestamps,
+    getUserBio,
+    getUserFavoriteTag,
+    setUserBio,
+    setUserFavoriteTag,
     STORAGE_CUSTOM_NAME_SET,
-    STORAGE_HANDLE
+    STORAGE_HANDLE,
+    toggleSaveEpisode
 } from './storage.js?v=50';
-import { escapeHTML, formatWatchTime, showCustomToast } from './utils.js?v=50';
+import {
+    attachImageFallbackHandler,
+    escapeHTML,
+    formatTimestampShort,
+    formatWatchTime,
+    getRelativeTime,
+    parseDurationSeconds,
+    showCustomToast
+} from './utils.js?v=50';
 
 let isWatchViewOpenFn = () => false;
+let profileHooks = {};
 
 export function registerProfileWatchChecker(fn) {
     isWatchViewOpenFn = fn;
+}
+
+export function registerProfileHooks(hooks = {}) {
+    profileHooks = { ...profileHooks, ...hooks };
 }
 
 export async function syncCurrentUserStats() {
@@ -85,6 +107,7 @@ export function refreshAvatarPickersUI() {
     const activeId = getSelectedAvatarId();
     const info = getAvatarInfo(activeId);
     const labelName = info ? info.name : 'Initial';
+    const currentHandle = getCurrentCommentHandle();
 
     const sidebarGrid = document.getElementById('sidebar-avatar-grid');
     const sidebarLabel = document.getElementById('selected-avatar-name');
@@ -93,9 +116,20 @@ export function refreshAvatarPickersUI() {
     }
     if (sidebarLabel) sidebarLabel.textContent = labelName;
 
+    const editGrid = document.getElementById('edit-profile-avatar-grid');
+    const editLabel = document.getElementById('edit-selected-avatar-name');
+    const editBadge = document.getElementById('edit-profile-badge');
+    if (editGrid) {
+        editGrid.innerHTML = renderAvatarPickerHTML(activeId, false);
+    }
+    if (editLabel) editLabel.textContent = labelName;
+    if (editBadge) {
+        editBadge.innerHTML = renderAvatarBadgeHTML(activeId, currentHandle, 'lg', 'edit-profile-avatar-preview');
+    }
+
     const heroAvatarSlot = document.getElementById('profile-hero-avatar');
     if (heroAvatarSlot) {
-        heroAvatarSlot.innerHTML = renderAvatarBadgeHTML(activeId, getCurrentCommentHandle(), 'lg', 'profile-hero__avatar');
+        heroAvatarSlot.innerHTML = renderAvatarBadgeHTML(activeId, currentHandle, 'lg', 'profile-hero__avatar');
     }
 
     updateComposerIdentity();
@@ -455,6 +489,513 @@ function bindFanCardControls() {
     }
 }
 
+let activeProfileTab = 'saved';
+const profileLibraryQuery = { saved: '', liked: '' };
+let libraryListenerBound = false;
+
+const LIBRARY_TAB_CONFIG = {
+    saved: {
+        getEntries: getSavedEpisodes,
+        listId: 'saved-list',
+        toolbarId: 'saved-toolbar',
+        countId: 'saved-count',
+        searchId: 'saved-search-input',
+        noun: 'saved episode',
+        iconSvg: '<svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path></svg>',
+        emptyTitle: 'No saved episodes yet',
+        emptyDesc: 'Tap the bookmark icon on any episode card or watch page to save episodes for later.',
+        emptyStatus: 'Watch Later',
+        removeLabel: 'Remove',
+        removeTitle: 'Remove from Saved',
+        metaText: (entry) => `EP ${entry.article.epNumber} • Saved ${getRelativeTime(entry.savedAt)}`
+    },
+    liked: {
+        getEntries: getLikedEpisodes,
+        listId: 'liked-list',
+        toolbarId: 'liked-toolbar',
+        countId: 'liked-count',
+        searchId: 'liked-search-input',
+        noun: 'liked episode',
+        iconSvg: '<svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M14 9V5a3 3 0 0 0-3-3l-4 9v11h11.28a2 2 0 0 0 2-1.7l1.38-9a2 2 0 0 0-2-2.3zM7 22H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h3"></path></svg>',
+        emptyTitle: 'No liked episodes yet',
+        emptyDesc: 'Hit the thumbs up button while watching an episode and your favorites will collect here.',
+        emptyStatus: 'Liked Episode',
+        removeLabel: 'Unlike',
+        removeTitle: 'Remove like',
+        metaText: (entry) => `EP ${entry.article.epNumber} • Liked`
+    }
+};
+
+function formatCompactWatchHours(totalWatchSecs) {
+    const secs = Math.max(0, Number(totalWatchSecs) || 0);
+    if (secs === 0) return '0h';
+    if (secs < 3600) return `${Math.max(1, Math.floor(secs / 60))}m`;
+    return `${(secs / 3600).toFixed(1).replace(/\.0$/, '')}h`;
+}
+
+function createLibraryCardHTML(entry, kind) {
+    const cfg = LIBRARY_TAB_CONFIG[kind];
+    const { id, article, durationSecs, completed, isShortCompleted } = entry;
+    const epSecs = parseDurationSeconds(article.durationText, 1260);
+    const progressPct = completed
+        ? 100
+        : (durationSecs > 0 ? Math.min(100, Math.round((durationSecs / Math.max(1, epSecs)) * 100)) : 0);
+
+    const statusBadge = completed
+        ? '<span class="history-status history-status--done">✓ Watched</span>'
+        : isShortCompleted
+            ? '<span class="history-status history-status--clip">Clip Watched</span>'
+            : durationSecs > 10
+                ? `<span class="history-status history-status--progress">Paused at ${formatTimestampShort(durationSecs)}</span>`
+                : `<span class="history-status">${escapeHTML(cfg.emptyStatus)}</span>`;
+
+    const playLabel = durationSecs > 10 && !completed
+        ? `Resume (${formatTimestampShort(durationSecs)})`
+        : completed
+            ? 'Watch Again'
+            : 'Watch Now';
+
+    const safeId = escapeHTML(id);
+    const epHref = `?ep=${encodeURIComponent(article.epNumber)}`;
+    const durInfo = getEffectiveDurationInfo(article);
+    const badgeLabel = durInfo.isClip ? `${escapeHTML(durInfo.timeText)} (CLIP)` : escapeHTML(durInfo.timeText || '21:45');
+
+    return `
+        <article class="history-card" data-lib-id="${safeId}" data-lib-kind="${kind}">
+            <a href="${epHref}" class="history-card__thumb-wrap" data-lib-play="${safeId}">
+                <img src="${escapeHTML(article.image)}" alt="${escapeHTML(article.title)}" loading="lazy" class="history-card__thumb">
+                <span class="history-card__play-overlay" aria-hidden="true">
+                    <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+                </span>
+                <span class="card-duration-badge">${badgeLabel}</span>
+                ${progressPct > 0 ? `<div class="card-progress-container"><div class="card-progress-bar" style="width: ${progressPct}%;"></div></div>` : ''}
+            </a>
+            <div class="history-card__body">
+                <div class="history-card__top">
+                    <span class="history-card__ep">${escapeHTML(cfg.metaText(entry))}</span>
+                </div>
+                <h3 class="history-card__title">
+                    <a href="${epHref}" data-lib-play="${safeId}">${escapeHTML(article.title)}</a>
+                </h3>
+                <div class="history-card__meta">
+                    ${statusBadge}
+                </div>
+                <div class="history-card__actions">
+                    <button type="button" class="history-play-btn" data-lib-play="${safeId}">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
+                        ${escapeHTML(playLabel)}
+                    </button>
+                    <button type="button" class="history-restart-btn profile-lib-remove-btn" data-lib-remove="${safeId}" data-lib-kind="${kind}" title="${escapeHTML(cfg.removeTitle)}">${escapeHTML(cfg.removeLabel)}</button>
+                </div>
+            </div>
+        </article>
+    `;
+}
+
+function renderLibraryTab(kind) {
+    const cfg = LIBRARY_TAB_CONFIG[kind];
+    if (!cfg) return 0;
+
+    const listEl = document.getElementById(cfg.listId);
+    const toolbarEl = document.getElementById(cfg.toolbarId);
+    const countEl = document.getElementById(cfg.countId);
+    const entries = cfg.getEntries();
+
+    if (!listEl) return entries.length;
+    attachImageFallbackHandler(listEl);
+
+    if (toolbarEl) {
+        toolbarEl.style.display = entries.length > 0 ? 'flex' : 'none';
+    }
+
+    const query = (profileLibraryQuery[kind] || '').trim().toLowerCase();
+    const filtered = query
+        ? entries.filter((entry) => {
+            const title = (entry.article?.title || '').toLowerCase();
+            const desc = (entry.article?.description || '').toLowerCase();
+            const epStr = String(entry.epNumber || '');
+            return title.includes(query) || desc.includes(query) || epStr.includes(query);
+        })
+        : entries;
+
+    if (countEl) {
+        if (query) {
+            countEl.textContent = `${filtered.length} of ${entries.length} ${cfg.noun}${entries.length === 1 ? '' : 's'}`;
+        } else {
+            countEl.textContent = `${entries.length} ${cfg.noun}${entries.length === 1 ? '' : 's'}`;
+        }
+    }
+
+    if (entries.length === 0) {
+        listEl.innerHTML = `
+            <div class="history-empty dash-animate">
+                <div class="history-empty__icon" aria-hidden="true">${cfg.iconSvg}</div>
+                <h3 class="history-empty__title">${escapeHTML(cfg.emptyTitle)}</h3>
+                <p class="history-empty__desc">${escapeHTML(cfg.emptyDesc)}</p>
+                <button type="button" class="history-empty__cta" data-profile-browse="true">Browse Episodes</button>
+            </div>
+        `;
+        return 0;
+    }
+
+    if (filtered.length === 0) {
+        listEl.innerHTML = `
+            <div class="history-empty">
+                <h3 class="history-empty__title">No matching episodes</h3>
+                <p class="history-empty__desc">No episodes matched "${escapeHTML(profileLibraryQuery[kind])}". Clear your search box to see everything.</p>
+            </div>
+        `;
+        return entries.length;
+    }
+
+    listEl.innerHTML = `<div class="history-grid">${filtered.map((entry) => createLibraryCardHTML(entry, kind)).join('')}</div>`;
+    return entries.length;
+}
+
+function refreshProfileLibraryUI() {
+    const savedCount = getSavedEpisodes().length;
+    const likedCount = getLikedEpisodes().length;
+
+    const savedStatEl = document.getElementById('ig-stat-saved');
+    const savedTabCountEl = document.getElementById('profile-tab-count-saved');
+    const likedTabCountEl = document.getElementById('profile-tab-count-liked');
+
+    if (savedStatEl) savedStatEl.textContent = String(savedCount);
+    if (savedTabCountEl) savedTabCountEl.textContent = String(savedCount);
+    if (likedTabCountEl) likedTabCountEl.textContent = String(likedCount);
+
+    renderLibraryTab('saved');
+    renderLibraryTab('liked');
+}
+
+function switchProfileTab(tabName) {
+    const validTabs = ['saved', 'liked', 'stats'];
+    activeProfileTab = validTabs.includes(tabName) ? tabName : 'saved';
+
+    document.querySelectorAll('[data-profile-tab]').forEach((btn) => {
+        const isActive = btn.dataset.profileTab === activeProfileTab;
+        btn.classList.toggle('active', isActive);
+        btn.setAttribute('aria-selected', isActive ? 'true' : 'false');
+    });
+
+    validTabs.forEach((key) => {
+        const panel = document.getElementById(`profile-tab-${key}`);
+        if (panel) {
+            panel.style.display = key === activeProfileTab ? 'block' : 'none';
+        }
+    });
+
+    if (activeProfileTab === 'saved' || activeProfileTab === 'liked') {
+        renderLibraryTab(activeProfileTab);
+    }
+}
+
+function updateInstagramProfileUI({ savedHandle, watchedCount, shortsCount, totalWatchSecs, streakCount, levelTitle }) {
+    const nameEl = document.getElementById('profile-hero-name');
+    const levelEl = document.getElementById('profile-hero-level');
+    const favTagEl = document.getElementById('profile-hero-fav-tag');
+    const bioEl = document.getElementById('profile-hero-bio');
+    const epStatEl = document.getElementById('ig-stat-episodes');
+    const clipStatEl = document.getElementById('ig-stat-clips');
+    const hourStatEl = document.getElementById('ig-stat-hours');
+    const streakStatEl = document.getElementById('ig-stat-streak');
+
+    if (nameEl) nameEl.textContent = savedHandle;
+    if (levelEl) levelEl.textContent = levelTitle;
+    if (epStatEl) epStatEl.textContent = String(watchedCount);
+    if (clipStatEl) clipStatEl.textContent = String(shortsCount);
+    if (hourStatEl) hourStatEl.textContent = formatCompactWatchHours(totalWatchSecs);
+    if (streakStatEl) streakStatEl.textContent = `${streakCount}d`;
+
+    const favTag = getUserFavoriteTag();
+    if (favTagEl) {
+        if (favTag) {
+            favTagEl.textContent = `♥ ${favTag}`;
+            favTagEl.style.display = 'inline-flex';
+        } else {
+            favTagEl.textContent = '';
+            favTagEl.style.display = 'none';
+        }
+    }
+
+    const bio = getUserBio();
+    if (bioEl) {
+        if (bio) {
+            bioEl.textContent = bio;
+            bioEl.classList.remove('ig-bio--placeholder');
+        } else {
+            bioEl.textContent = 'Add a bio about your favorite TMKOC arcs & characters...';
+            bioEl.classList.add('ig-bio--placeholder');
+        }
+    }
+}
+
+async function commitProfileHandleUpdate(rawHandle, { allowUnchanged = false } = {}) {
+    const newHandle = String(rawHandle || '').trim();
+    const currentSaved = (localStorage.getItem(STORAGE_HANDLE) || '').trim();
+
+    if (!newHandle || newHandle.length < 2 || newHandle.length > 30) {
+        return { ok: false, message: 'Handle must be between 2 and 30 characters.' };
+    }
+
+    if (allowUnchanged && currentSaved && newHandle.toLowerCase() === currentSaved.toLowerCase()) {
+        if (newHandle !== currentSaved) {
+            localStorage.setItem(STORAGE_HANDLE, newHandle);
+            updateComposerIdentity();
+        }
+        return { ok: true, skipped: true, handle: newHandle };
+    }
+
+    const isTaken = await isHandleTaken(newHandle);
+    if (isTaken) {
+        return { ok: false, message: 'That handle is already taken on the leaderboard!' };
+    }
+
+    localStorage.setItem(STORAGE_HANDLE, newHandle);
+    localStorage.setItem(STORAGE_CUSTOM_NAME_SET, 'true');
+
+    const completedCount = getCompletedWatchedList().length;
+    const totalWatchSecs = getExactWatchSeconds();
+    const decimalHours = totalWatchSecs / 3600;
+    const level = getFanLevel(completedCount);
+
+    await syncUserToCloud({
+        handle: newHandle,
+        watchedCount: completedCount,
+        watchHours: decimalHours,
+        fanTier: level.title
+    });
+
+    updateComposerIdentity();
+    return { ok: true, skipped: false, handle: newHandle };
+}
+
+function setEditAvatarExpanded(expanded) {
+    const wrap = document.getElementById('edit-avatar-picker-wrap');
+    const toggleBtn = document.getElementById('toggle-edit-avatars-btn');
+    if (wrap) wrap.style.display = expanded ? 'block' : 'none';
+    if (toggleBtn) {
+        toggleBtn.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+        toggleBtn.textContent = expanded ? 'Hide Avatars' : 'Change Avatar';
+    }
+}
+
+function openEditProfileModal({ expandAvatars = false } = {}) {
+    const modal = document.getElementById('edit-profile-modal');
+    const handleInput = document.getElementById('edit-handle-input');
+    const bioInput = document.getElementById('edit-bio-input');
+    const bioChars = document.getElementById('edit-bio-chars');
+    const favSelect = document.getElementById('edit-fav-tag-select');
+    const feedback = document.getElementById('edit-handle-feedback');
+    if (!modal) return;
+
+    const currentHandle = getCurrentCommentHandle();
+    const currentBio = getUserBio();
+    const currentFavTag = getUserFavoriteTag();
+
+    if (handleInput) handleInput.value = currentHandle;
+    if (bioInput) {
+        bioInput.value = currentBio;
+        if (bioChars) bioChars.textContent = `${currentBio.length} / 140`;
+    }
+    if (favSelect) {
+        const hasOpt = Array.from(favSelect.options).some((opt) => opt.value === currentFavTag);
+        favSelect.value = hasOpt ? currentFavTag : '';
+    }
+    if (feedback) {
+        feedback.style.display = 'none';
+        feedback.textContent = '';
+    }
+
+    refreshAvatarPickersUI();
+    setEditAvatarExpanded(expandAvatars);
+
+    modal.style.display = 'flex';
+    void modal.offsetWidth;
+    modal.classList.add('is-active');
+    modal.setAttribute('aria-hidden', 'false');
+
+    setTimeout(() => {
+        if (expandAvatars) {
+            document.getElementById('toggle-edit-avatars-btn')?.focus();
+        } else {
+            handleInput?.focus();
+        }
+    }, 40);
+}
+
+function closeEditProfileModal() {
+    const modal = document.getElementById('edit-profile-modal');
+    if (!modal) return;
+    modal.classList.remove('is-active');
+    modal.setAttribute('aria-hidden', 'true');
+    setTimeout(() => {
+        if (!modal.classList.contains('is-active')) {
+            modal.style.display = 'none';
+        }
+    }, 180);
+}
+
+function bindProfileInteractions() {
+    if (!libraryListenerBound) {
+        libraryListenerBound = true;
+        window.addEventListener('tmkoc:library-updated', refreshProfileLibraryUI);
+    }
+
+    const profileView = document.getElementById('profile-view');
+    if (profileView && !profileView.dataset.profileBound) {
+        profileView.dataset.profileBound = 'true';
+
+        profileView.addEventListener('click', async (e) => {
+            const tabBtn = e.target.closest('[data-profile-tab]');
+            if (tabBtn) {
+                switchProfileTab(tabBtn.dataset.profileTab);
+                return;
+            }
+
+            const jumpBtn = e.target.closest('[data-profile-tab-jump]');
+            if (jumpBtn) {
+                switchProfileTab(jumpBtn.dataset.profileTabJump);
+                return;
+            }
+
+            if (e.target.closest('#open-edit-profile-btn')) {
+                openEditProfileModal({ expandAvatars: false });
+                return;
+            }
+
+            if (e.target.closest('#profile-avatar-edit-btn') || e.target.closest('#profile-hero-avatar')) {
+                openEditProfileModal({ expandAvatars: true });
+                return;
+            }
+
+            if (e.target.closest('#hero-status-card-btn')) {
+                openFanCardPreviewModal();
+                return;
+            }
+
+            if (e.target.closest('[data-profile-browse]')) {
+                if (typeof profileHooks.onBrowseEpisodes === 'function') {
+                    profileHooks.onBrowseEpisodes();
+                }
+                return;
+            }
+
+            const removeBtn = e.target.closest('[data-lib-remove]');
+            if (removeBtn) {
+                e.preventDefault();
+                e.stopPropagation();
+                const epId = removeBtn.dataset.libRemove;
+                const kind = removeBtn.dataset.libKind;
+                if (kind === 'saved') {
+                    toggleSaveEpisode(epId);
+                    showCustomToast('Removed from Saved', 'success');
+                } else if (kind === 'liked') {
+                    await setEpisodeReaction(epId, 0);
+                    showCustomToast('Removed from Liked', 'success');
+                }
+                refreshProfileLibraryUI();
+                return;
+            }
+
+            const playTrigger = e.target.closest('[data-lib-play]');
+            if (playTrigger) {
+                if (playTrigger.tagName === 'A' && (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0)) {
+                    return;
+                }
+                e.preventDefault();
+                window.playEpisode?.(playTrigger.dataset.libPlay, {
+                    returnView: 'profile-view'
+                });
+            }
+        });
+
+        ['saved', 'liked'].forEach((kind) => {
+            const input = document.getElementById(LIBRARY_TAB_CONFIG[kind].searchId);
+            if (input) {
+                input.addEventListener('input', () => {
+                    profileLibraryQuery[kind] = input.value;
+                    renderLibraryTab(kind);
+                });
+            }
+        });
+    }
+
+    const modal = document.getElementById('edit-profile-modal');
+    if (modal && !modal.dataset.bound) {
+        modal.dataset.bound = 'true';
+        const toggleAvatarBtn = document.getElementById('toggle-edit-avatars-btn');
+        const avatarGrid = document.getElementById('edit-profile-avatar-grid');
+        const bioInput = document.getElementById('edit-bio-input');
+        const bioChars = document.getElementById('edit-bio-chars');
+        const handleInput = document.getElementById('edit-handle-input');
+        const feedbackEl = document.getElementById('edit-handle-feedback');
+        const form = document.getElementById('edit-profile-form');
+        const saveBtn = document.getElementById('edit-profile-save-btn');
+
+        document.getElementById('edit-profile-close-btn')?.addEventListener('click', closeEditProfileModal);
+        document.getElementById('edit-profile-cancel-btn')?.addEventListener('click', closeEditProfileModal);
+        modal.addEventListener('click', (e) => {
+            if (e.target === modal) closeEditProfileModal();
+        });
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape' && modal.classList.contains('is-active')) {
+                closeEditProfileModal();
+            }
+        });
+
+        toggleAvatarBtn?.addEventListener('click', () => {
+            const wrap = document.getElementById('edit-avatar-picker-wrap');
+            const isHidden = !wrap || wrap.style.display === 'none';
+            setEditAvatarExpanded(isHidden);
+        });
+
+        avatarGrid?.addEventListener('click', async (e) => {
+            const choice = e.target.closest('[data-avatar-choice]');
+            if (!choice) return;
+            await selectAndPersistAvatar(choice.dataset.avatarChoice);
+        });
+
+        bioInput?.addEventListener('input', () => {
+            if (bioChars) bioChars.textContent = `${bioInput.value.length} / 140`;
+        });
+
+        handleInput?.addEventListener('input', () => {
+            if (feedbackEl) feedbackEl.style.display = 'none';
+        });
+
+        form?.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            if (!saveBtn || saveBtn.disabled) return;
+            const origText = saveBtn.textContent;
+            saveBtn.disabled = true;
+            saveBtn.textContent = 'Saving...';
+
+            try {
+                const res = await commitProfileHandleUpdate(handleInput?.value, { allowUnchanged: true });
+                if (!res.ok) {
+                    if (feedbackEl) {
+                        feedbackEl.textContent = res.message;
+                        feedbackEl.className = 'handle-feedback handle-feedback--error';
+                        feedbackEl.style.display = 'block';
+                    }
+                    return;
+                }
+
+                setUserBio(bioInput ? bioInput.value : '');
+                setUserFavoriteTag(document.getElementById('edit-fav-tag-select')?.value || '');
+
+                await updateFanDashboard();
+                closeEditProfileModal();
+                showCustomToast('Profile updated!', 'success');
+            } finally {
+                saveBtn.disabled = false;
+                saveBtn.textContent = origText;
+            }
+        });
+    }
+}
+
 export async function updateFanDashboard() {
     const completedList = getCompletedWatchedList();
     const completedShorts = getCompletedShortsList();
@@ -484,6 +1025,18 @@ export async function updateFanDashboard() {
 
     bindSidebarAvatarPicker();
     bindFanCardControls();
+    bindProfileInteractions();
+
+    const streakStats = getStreakData();
+    updateInstagramProfileUI({
+        savedHandle,
+        watchedCount,
+        shortsCount,
+        totalWatchSecs,
+        streakCount: streakStats.current || 0,
+        levelTitle: level.title
+    });
+    refreshProfileLibraryUI();
 
     if (savedHandle && !savedHandle.startsWith('Gokuldham resident') && savedHandle !== '@TMKOCSuperfan') {
         isHandleTaken(savedHandle, getOrCreateUserId(), watchedCount).then((taken) => {
