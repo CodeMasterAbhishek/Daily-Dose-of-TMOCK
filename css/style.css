@@ -3421,8 +3421,314 @@ a:focus-visible {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .continue-card {
+  .continue-card,
+  .tmkoc-vote-btn,
+  .tmkoc-thread-spine::before {
     transition: none;
+  }
+}
+
+/* =========================================================
+   PHASE 5: Reddit-Style Threaded Comments (Votes & Replies)
+   ========================================================= */
+.tmkoc-thread-node {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.tmkoc-comment-item--reply {
+  gap: 10px;
+}
+
+.tmkoc-thread-branch {
+  display: flex;
+  align-items: stretch;
+  gap: 0;
+  margin-left: 15px;
+  min-width: 0;
+}
+
+.tmkoc-thread-spine {
+  position: relative;
+  width: 18px;
+  min-width: 18px;
+  flex-shrink: 0;
+  background: transparent;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+}
+
+.tmkoc-thread-spine::before {
+  content: '';
+  position: absolute;
+  top: 2px;
+  bottom: 4px;
+  left: 50%;
+  width: 2px;
+  transform: translateX(-50%);
+  border-radius: 999px;
+  background: var(--border-color);
+  transition: background-color 0.15s ease;
+}
+
+.tmkoc-thread-spine:hover::before,
+.tmkoc-thread-spine:focus-visible::before {
+  background: #f59e0b;
+}
+
+.tmkoc-thread-children {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 2px;
+}
+
+.tmkoc-thread-collapse-btn {
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  border: 1px solid var(--border-color);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.tmkoc-thread-collapse-btn:hover {
+  color: var(--text-primary);
+  border-color: var(--text-primary);
+}
+
+.tmkoc-thread-collapsed-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px dashed var(--border-color);
+  background: var(--bg-secondary);
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 12px;
+  text-align: left;
+  flex-wrap: wrap;
+  cursor: pointer;
+}
+
+.tmkoc-thread-collapsed-pill:hover {
+  border-color: #f59e0b;
+  color: var(--text-primary);
+}
+
+.tmkoc-thread-plus {
+  font-family: monospace;
+  font-weight: 800;
+  color: #f59e0b;
+}
+
+.tmkoc-thread-collapsed-count {
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+
+.tmkoc-vote-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 4px;
+  border-radius: 9999px;
+  border: 1px solid var(--border-color);
+  background: var(--bg-secondary);
+}
+
+.tmkoc-vote-btn {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.tmkoc-vote-btn--up:hover,
+.tmkoc-vote-btn--up.is-active {
+  color: #ea580c;
+  background: rgba(234, 88, 12, 0.14);
+}
+
+.tmkoc-vote-btn--down:hover,
+.tmkoc-vote-btn--down.is-active {
+  color: #4f46e5;
+  background: rgba(79, 70, 229, 0.14);
+}
+
+[data-theme="dark"] .tmkoc-vote-btn--up:hover,
+[data-theme="dark"] .tmkoc-vote-btn--up.is-active {
+  color: #fb923c;
+  background: rgba(251, 146, 60, 0.18);
+}
+
+[data-theme="dark"] .tmkoc-vote-btn--down:hover,
+[data-theme="dark"] .tmkoc-vote-btn--down.is-active {
+  color: #818cf8;
+  background: rgba(129, 140, 248, 0.18);
+}
+
+.tmkoc-vote-score {
+  min-width: 18px;
+  padding: 0 4px;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+}
+
+.tmkoc-vote-score.is-up {
+  color: #ea580c;
+}
+
+.tmkoc-vote-score.is-down {
+  color: #4f46e5;
+}
+
+[data-theme="dark"] .tmkoc-vote-score.is-up {
+  color: #fb923c;
+}
+
+[data-theme="dark"] .tmkoc-vote-score.is-down {
+  color: #818cf8;
+}
+
+.tmkoc-comment-reply-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 9999px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.tmkoc-comment-reply-btn:hover,
+.tmkoc-comment-reply-btn.is-active {
+  color: var(--text-primary);
+  background: rgba(127, 127, 127, 0.12);
+}
+
+.tmkoc-reply-form {
+  margin-top: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border-color);
+  background: var(--bg-secondary);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tmkoc-reply-form__as {
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+
+.tmkoc-reply-form__as strong {
+  color: var(--text-primary);
+}
+
+.tmkoc-reply-input {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 54px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border-color);
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1.45;
+  resize: vertical;
+}
+
+.tmkoc-reply-input:focus {
+  outline: none;
+  border-color: #f59e0b;
+}
+
+.tmkoc-reply-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.tmkoc-thread-continue-wrap {
+  margin-left: 16px;
+}
+
+.tmkoc-continue-thread-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 12px;
+  border-radius: 9999px;
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  background: rgba(245, 158, 11, 0.1);
+  color: #d97706;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+[data-theme="dark"] .tmkoc-continue-thread-btn {
+  color: #fbbf24;
+}
+
+.tmkoc-continue-thread-btn:hover {
+  background: rgba(245, 158, 11, 0.18);
+}
+
+@media (max-width: 600px) {
+  .tmkoc-thread-branch {
+    margin-left: 8px;
+  }
+  .tmkoc-thread-spine {
+    width: 13px;
+    min-width: 13px;
+  }
+  .tmkoc-thread-continue-wrap {
+    margin-left: 10px;
+  }
+  .tmkoc-comment-item-actions {
+    flex-wrap: wrap;
+    gap: 6px;
   }
 }
 

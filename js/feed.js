@@ -1,7 +1,7 @@
 /**
  * Episodes and Storylines grid rendering and card availability badge updates.
  */
-import { attachImageFallbackHandler, EPISODE_FALLBACK_THUMB, escapeHTML, parseDurationSeconds } from './utils.js?v=54';
+import { attachImageFallbackHandler, EPISODE_FALLBACK_THUMB, escapeHTML, parseDurationSeconds } from './utils.js?v=55';
 import {
     getArticleByEpNumber,
     getArticleById,
@@ -12,7 +12,7 @@ import {
     getTimestamps,
     isEpisodeSaved,
     toggleSaveEpisode
-} from './storage.js?v=54';
+} from './storage.js?v=55';
 
 let feedHooks = {
     onCardObserve: null,

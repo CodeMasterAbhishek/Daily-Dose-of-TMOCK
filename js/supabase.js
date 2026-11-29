@@ -3,7 +3,7 @@
  * 100% Serverless, $0/month, powered by Supabase REST API.
  * Uses native fetch for zero latency and zero CDN dependency.
  */
-import { getSelectedAvatarId, normalizeAvatarId } from './avatars.js?v=54';
+import { getSelectedAvatarId, normalizeAvatarId } from './avatars.js?v=55';
 
 export const SUPABASE_CONFIG = {
     url: 'https://rxubsmawvuigofveqyza.supabase.co',
@@ -17,6 +17,7 @@ const STORAGE_LOCAL_COMMENTS = 'tmkoc_episode_comments_local';
 
 let reactionsBackendMissing = false;
 let commentsBackendMissing = false;
+let redditCommentsRpcUnsupported = false;
 let avatarColumnMissing = false;
 let avatarRpcParamUnsupported = false;
 let handleCheckRpcMissing = false;
@@ -33,6 +34,18 @@ async function shouldFallbackWithoutAvatarParam(response) {
     try {
         const errText = await response.clone().text();
         return /p_avatar_id|Could not find the function|PGRST202/i.test(errText);
+    } catch (e) {
+        return false;
+    }
+}
+
+async function shouldFallbackWithoutRedditRpc(response) {
+    if (!response) return false;
+    if (response.status === 404) return true;
+    if (response.status !== 400) return false;
+    try {
+        const errText = await response.clone().text();
+        return /p_parent_id|p_vote|toggle_comment_vote|Could not find the function|PGRST202/i.test(errText);
     } catch (e) {
         return false;
     }
@@ -614,6 +627,7 @@ export async function setEpisodeReaction(episodeId, reaction) {
 }
 
 const CLIENT_COMMENT_PROFANITY_RE = /\b(fuck|fucking|fucker|shit|bitch|asshole|cunt|whore|slut|bastard|madarchod|behenchod|bhenchod|bhosdike|chutiya|gandu|randi)\b/i;
+const STORAGE_LOCAL_VOTE_OVERRIDES = 'tmkoc_comment_votes_fallback';
 
 function readLocalCommentsStore() {
     try {
@@ -631,6 +645,130 @@ function writeLocalCommentsStore(store) {
     } catch (e) {}
 }
 
+function readLocalVoteOverrides() {
+    try {
+        const raw = localStorage.getItem(STORAGE_LOCAL_VOTE_OVERRIDES);
+        const parsed = raw ? JSON.parse(raw) : {};
+        return (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) ? parsed : {};
+    } catch (e) {
+        return {};
+    }
+}
+
+function writeLocalVoteOverride(commentId, vote) {
+    if (!commentId) return;
+    try {
+        const map = readLocalVoteOverrides();
+        if (vote === 1 || vote === -1) {
+            map[commentId] = vote;
+        } else {
+            delete map[commentId];
+        }
+        localStorage.setItem(STORAGE_LOCAL_VOTE_OVERRIDES, JSON.stringify(map));
+    } catch (e) {}
+}
+
+function normalizeCommentRecord(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const likes = Math.max(0, Number(raw.likes_count) || 0);
+    const downvotes = Math.max(0, Number(raw.downvotes_count) || 0);
+    let userVote = Number(raw.user_vote);
+    if (userVote !== 1 && userVote !== -1 && userVote !== 0) {
+        userVote = raw.user_liked ? 1 : 0;
+    }
+    const baseScore = Number.isFinite(Number(raw.score)) ? Number(raw.score) : (likes - downvotes);
+    return {
+        ...raw,
+        parent_id: raw.parent_id ? String(raw.parent_id) : null,
+        likes_count: likes,
+        downvotes_count: downvotes,
+        score: baseScore,
+        user_vote: userVote,
+        user_liked: userVote === 1
+    };
+}
+
+function applyVoteOverrideToComment(comment, overridesMap) {
+    if (!comment || !overridesMap || !(comment.id in overridesMap)) return comment;
+    const overrideVote = Number(overridesMap[comment.id]);
+    if (overrideVote !== 1 && overrideVote !== -1) return comment;
+    if (comment.user_vote === overrideVote) return comment;
+
+    let likes = comment.likes_count;
+    let downvotes = comment.downvotes_count;
+    if (comment.user_vote === 1) likes = Math.max(0, likes - 1);
+    if (comment.user_vote === -1) downvotes = Math.max(0, downvotes - 1);
+    if (overrideVote === 1) likes += 1;
+    if (overrideVote === -1) downvotes += 1;
+
+    return {
+        ...comment,
+        likes_count: likes,
+        downvotes_count: downvotes,
+        score: likes - downvotes,
+        user_vote: overrideVote,
+        user_liked: overrideVote === 1
+    };
+}
+
+function computeCommentBestRank(c) {
+    const up = Math.max(0, Number(c.likes_count) || 0);
+    const down = Math.max(0, Number(c.downvotes_count) || 0);
+    const total = up + down;
+    const ratio = total > 0 ? up / total : 0;
+    return (Number(c.score) || 0) + ratio;
+}
+
+function compareRootComments(a, b, sort) {
+    if (sort === 'best') {
+        const diff = computeCommentBestRank(b) - computeCommentBestRank(a);
+        if (Math.abs(diff) > 0.0001) return diff;
+    } else if (sort === 'top') {
+        const diff = (Number(b.score) || 0) - (Number(a.score) || 0);
+        if (diff !== 0) return diff;
+        const upDiff = (Number(b.likes_count) || 0) - (Number(a.likes_count) || 0);
+        if (upDiff !== 0) return upDiff;
+    }
+    return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
+}
+
+function collectDescendantsForRoots(allComments, pagedRoots) {
+    const childrenByParent = new Map();
+    allComments.forEach((c) => {
+        if (!c.parent_id) return;
+        const pid = String(c.parent_id);
+        if (!childrenByParent.has(pid)) childrenByParent.set(pid, []);
+        childrenByParent.get(pid).push(c);
+    });
+
+    const collected = [];
+    const seen = new Set();
+    const queue = [];
+
+    pagedRoots.forEach((root) => {
+        const rid = String(root.id);
+        if (!seen.has(rid)) {
+            seen.add(rid);
+            collected.push(root);
+            queue.push(rid);
+        }
+    });
+
+    while (queue.length > 0) {
+        const curId = queue.shift();
+        const kids = childrenByParent.get(curId) || [];
+        kids.forEach((kid) => {
+            const kidId = String(kid.id);
+            if (!seen.has(kidId)) {
+                seen.add(kidId);
+                collected.push(kid);
+                queue.push(kidId);
+            }
+        });
+    }
+    return collected;
+}
+
 async function callSupabaseRpc(rpcName, payload) {
     const cleanBaseUrl = getCleanBaseUrl();
     return fetch(`${cleanBaseUrl}/rest/v1/rpc/${rpcName}`, {
@@ -646,39 +784,42 @@ async function callSupabaseRpc(rpcName, payload) {
 
 function sortAndPaginateLocalComments(episodeId, sort, limit, offset) {
     const store = readLocalCommentsStore();
-    const list = Array.isArray(store[episodeId]) ? [...store[episodeId]] : [];
-    list.sort((a, b) => {
-        if (sort === 'top') {
-            const diff = (Number(b.likes_count) || 0) - (Number(a.likes_count) || 0);
-            if (diff !== 0) return diff;
-        }
-        return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
-    });
+    const rawList = Array.isArray(store[episodeId]) ? store[episodeId] : [];
+    const normalized = rawList.map(normalizeCommentRecord).filter(Boolean);
+    const idSet = new Set(normalized.map((c) => String(c.id)));
+    const roots = normalized.filter((c) => !c.parent_id || !idSet.has(String(c.parent_id)));
+    roots.sort((a, b) => compareRootComments(a, b, sort));
+
+    const pagedRoots = roots.slice(offset, offset + limit);
+    const threadSlice = collectDescendantsForRoots(normalized, pagedRoots);
+
     return {
         success: true,
         episode_id: episodeId,
-        total_count: list.length,
-        comments: list.slice(offset, offset + limit),
+        total_count: normalized.length,
+        root_count: roots.length,
+        comments: threadSlice,
         synced: false
     };
 }
 
 /**
- * Fetch paginated comments for an episode.
+ * Fetch paginated comment threads and nested replies for an episode.
  */
-export async function fetchEpisodeComments(episodeId, { sort = 'top', limit = 30, offset = 0 } = {}) {
+export async function fetchEpisodeComments(episodeId, { sort = 'best', limit = 30, offset = 0 } = {}) {
     const cleanEp = String(episodeId || '').trim();
-    if (!cleanEp) return { success: false, total_count: 0, comments: [], synced: false };
+    const cleanSort = (sort === 'newest' || sort === 'top') ? sort : 'best';
+    if (!cleanEp) return { success: false, total_count: 0, root_count: 0, comments: [], synced: false };
 
     if (!isSupabaseConfigured() || commentsBackendMissing) {
-        return sortAndPaginateLocalComments(cleanEp, sort, limit, offset);
+        return sortAndPaginateLocalComments(cleanEp, cleanSort, limit, offset);
     }
 
     try {
         const response = await callSupabaseRpc('get_episode_comments', {
             p_episode_id: cleanEp,
             p_user_id: getOrCreateUserId(),
-            p_sort: sort === 'newest' ? 'newest' : 'top',
+            p_sort: cleanSort,
             p_limit: limit,
             p_offset: offset
         });
@@ -686,37 +827,57 @@ export async function fetchEpisodeComments(episodeId, { sort = 'top', limit = 30
         if (response.status === 404) {
             commentsBackendMissing = true;
             console.info('Episode comments RPC not initialized on Supabase yet; using local comments fallback.');
-            return sortAndPaginateLocalComments(cleanEp, sort, limit, offset);
+            return sortAndPaginateLocalComments(cleanEp, cleanSort, limit, offset);
         }
 
         if (!response.ok) {
-            return sortAndPaginateLocalComments(cleanEp, sort, limit, offset);
+            return sortAndPaginateLocalComments(cleanEp, cleanSort, limit, offset);
         }
 
         const data = await response.json();
         if (data && data.success) {
+            const voteOverrides = readLocalVoteOverrides();
+            const serverComments = (Array.isArray(data.comments) ? data.comments : [])
+                .map(normalizeCommentRecord)
+                .filter(Boolean)
+                .map((c) => applyVoteOverrideToComment(c, voteOverrides));
+
+            const store = readLocalCommentsStore();
+            const localList = (Array.isArray(store[cleanEp]) ? store[cleanEp] : [])
+                .map(normalizeCommentRecord)
+                .filter(Boolean);
+
+            const seenIds = new Set(serverComments.map((c) => String(c.id)));
+            const extraLocal = offset === 0
+                ? localList.filter((c) => String(c.id).startsWith('local_') && !seenIds.has(String(c.id)))
+                : [];
+            const merged = [...serverComments, ...extraLocal];
+            const extraRootCount = extraLocal.filter((c) => !c.parent_id).length;
+
             return {
                 success: true,
                 episode_id: cleanEp,
-                total_count: Number(data.total_count) || 0,
-                comments: Array.isArray(data.comments) ? data.comments : [],
+                total_count: (Number(data.total_count) || 0) + extraLocal.length,
+                root_count: (Number(data.root_count ?? data.total_count) || 0) + extraRootCount,
+                comments: merged,
                 synced: true
             };
         }
-        return sortAndPaginateLocalComments(cleanEp, sort, limit, offset);
+        return sortAndPaginateLocalComments(cleanEp, cleanSort, limit, offset);
     } catch (e) {
-        return sortAndPaginateLocalComments(cleanEp, sort, limit, offset);
+        return sortAndPaginateLocalComments(cleanEp, cleanSort, limit, offset);
     }
 }
 
 /**
- * Post a sanitized comment for an episode with client + server rate-limit and profanity checks.
+ * Post a sanitized comment or nested reply for an episode with client + server validation.
  */
-export async function postEpisodeComment(episodeId, handle, content, avatarId = null) {
+export async function postEpisodeComment(episodeId, handle, content, avatarId = null, parentId = null) {
     const cleanEp = String(episodeId || '').trim();
     const cleanContent = String(content || '').trim();
     const cleanHandle = (String(handle || 'Gokuldham Resident').trim() || 'Gokuldham Resident').slice(0, 30);
     const resolvedAvatar = normalizeAvatarId(avatarId || getSelectedAvatarId());
+    const cleanParentId = parentId ? String(parentId).trim() : null;
 
     if (!cleanEp) return { success: false, error: 'Invalid episode ID.' };
     if (cleanContent.length < 2) return { success: false, code: 'too_short', error: 'Comment must be at least 2 characters.' };
@@ -739,23 +900,31 @@ export async function postEpisodeComment(episodeId, handle, content, avatarId = 
                 return { success: false, code: 'rate_limited', retry_after: wait, error: `Please wait ${wait}s before posting another comment.`, synced: false };
             }
         }
-        const localComment = {
+        const localComment = normalizeCommentRecord({
             id: `local_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
             episode_id: cleanEp,
+            parent_id: cleanParentId,
             user_handle: cleanHandle,
             avatar_id: resolvedAvatar,
             content: cleanContent,
             likes_count: 0,
+            downvotes_count: 0,
+            score: 0,
+            user_vote: 0,
             user_liked: false,
             is_own: true,
             created_at: new Date().toISOString()
-        };
+        });
         store[cleanEp] = [localComment, ...existingList];
         writeLocalCommentsStore(store);
         return { success: true, comment: localComment, synced: false };
     };
 
-    if (!isSupabaseConfigured() || commentsBackendMissing) {
+    if (
+        !isSupabaseConfigured()
+        || commentsBackendMissing
+        || (cleanParentId && (cleanParentId.startsWith('local_') || redditCommentsRpcUnsupported))
+    ) {
         return postLocalFallback();
     }
 
@@ -767,15 +936,36 @@ export async function postEpisodeComment(episodeId, handle, content, avatarId = 
         p_content: cleanContent
     };
 
+    const buildPayload = ({ includeAvatar, includeParent }) => ({
+        ...basePayload,
+        ...(includeAvatar ? { p_avatar_id: resolvedAvatar } : {}),
+        ...(includeParent && cleanParentId ? { p_parent_id: cleanParentId } : {})
+    });
+
     try {
         let response = await callSupabaseRpc(
             'post_episode_comment',
-            avatarRpcParamUnsupported ? basePayload : { ...basePayload, p_avatar_id: resolvedAvatar }
+            buildPayload({
+                includeAvatar: !avatarRpcParamUnsupported,
+                includeParent: Boolean(cleanParentId && !redditCommentsRpcUnsupported)
+            })
         );
+
+        if (cleanParentId && !redditCommentsRpcUnsupported && await shouldFallbackWithoutRedditRpc(response)) {
+            redditCommentsRpcUnsupported = true;
+            console.info('Reddit threaded reply RPC not initialized on Supabase yet; stored reply locally.');
+            return postLocalFallback();
+        }
 
         if (!avatarRpcParamUnsupported && await shouldFallbackWithoutAvatarParam(response)) {
             avatarRpcParamUnsupported = true;
-            response = await callSupabaseRpc('post_episode_comment', basePayload);
+            response = await callSupabaseRpc(
+                'post_episode_comment',
+                buildPayload({
+                    includeAvatar: false,
+                    includeParent: Boolean(cleanParentId && !redditCommentsRpcUnsupported)
+                })
+            );
         }
 
         if (response.status === 404) {
@@ -789,6 +979,9 @@ export async function postEpisodeComment(episodeId, handle, content, avatarId = 
         }
 
         const data = await response.json();
+        if (data && data.comment) {
+            data.comment = normalizeCommentRecord(data.comment);
+        }
         return { ...(data || { success: false }), synced: true };
     } catch (e) {
         return { success: false, error: 'Network error while posting comment. Please try again.' };
@@ -828,10 +1021,11 @@ export async function saveUserAvatarToCloud(avatarId) {
 }
 
 /**
- * Toggle upvote on an episode comment.
+ * Toggle upvote (+1), downvote (-1), or clear (0 / repeat click) on a comment.
  */
-export async function toggleCommentLike(commentId) {
+export async function toggleCommentVote(commentId, vote = 1) {
     const cleanId = String(commentId || '').trim();
+    const cleanVote = vote === -1 ? -1 : vote === 0 ? 0 : 1;
     if (!cleanId) return { success: false, error: 'Invalid comment ID' };
 
     const toggleLocal = () => {
@@ -839,12 +1033,38 @@ export async function toggleCommentLike(commentId) {
         for (const epId of Object.keys(store)) {
             const arr = store[epId];
             if (!Array.isArray(arr)) continue;
-            const target = arr.find(c => c.id === cleanId);
-            if (target) {
-                target.user_liked = !target.user_liked;
-                target.likes_count = Math.max(0, (Number(target.likes_count) || 0) + (target.user_liked ? 1 : -1));
+            const idx = arr.findIndex((c) => String(c.id) === cleanId);
+            if (idx >= 0) {
+                const target = normalizeCommentRecord(arr[idx]);
+                const prevVote = target.user_vote;
+                const nextVote = (cleanVote === 0 || prevVote === cleanVote) ? 0 : cleanVote;
+                let likes = target.likes_count;
+                let downvotes = target.downvotes_count;
+                if (prevVote === 1) likes = Math.max(0, likes - 1);
+                if (prevVote === -1) downvotes = Math.max(0, downvotes - 1);
+                if (nextVote === 1) likes += 1;
+                if (nextVote === -1) downvotes += 1;
+
+                const updated = {
+                    ...target,
+                    likes_count: likes,
+                    downvotes_count: downvotes,
+                    score: likes - downvotes,
+                    user_vote: nextVote,
+                    user_liked: nextVote === 1
+                };
+                arr[idx] = updated;
                 writeLocalCommentsStore(store);
-                return { success: true, comment_id: cleanId, likes_count: target.likes_count, user_liked: target.user_liked, synced: false };
+                return {
+                    success: true,
+                    comment_id: cleanId,
+                    likes_count: updated.likes_count,
+                    downvotes_count: updated.downvotes_count,
+                    score: updated.score,
+                    user_vote: updated.user_vote,
+                    user_liked: updated.user_liked,
+                    synced: false
+                };
             }
         }
         return { success: false, error: 'Comment not found' };
@@ -854,28 +1074,81 @@ export async function toggleCommentLike(commentId) {
         return toggleLocal();
     }
 
-    try {
-        const response = await callSupabaseRpc('toggle_comment_like', {
+    const legacyLikeFallback = async () => {
+        if (cleanVote === -1) {
+            const overrides = readLocalVoteOverrides();
+            const currentOverride = Number(overrides[cleanId]) || 0;
+            const nextOverride = currentOverride === -1 ? 0 : -1;
+            writeLocalVoteOverride(cleanId, nextOverride);
+            return { success: true, comment_id: cleanId, user_vote: nextOverride, local_override: true, synced: false };
+        }
+        const likeRes = await callSupabaseRpc('toggle_comment_like', {
             p_user_id: getOrCreateUserId(),
             p_client_token: getOrCreateUserToken(),
             p_comment_id: cleanId
         });
-
-        if (response.status === 404) {
+        if (likeRes.status === 404) {
             commentsBackendMissing = true;
             return toggleLocal();
         }
+        if (!likeRes.ok) return { success: false, error: 'Failed to update comment vote' };
+        const likeData = await likeRes.json();
+        if (likeData && likeData.success) {
+            writeLocalVoteOverride(cleanId, 0);
+            const nextVote = likeData.user_liked ? 1 : 0;
+            const likes = Math.max(0, Number(likeData.likes_count) || 0);
+            return {
+                ...likeData,
+                downvotes_count: 0,
+                score: likes,
+                user_vote: nextVote,
+                synced: true
+            };
+        }
+        return { ...(likeData || { success: false }), synced: true };
+    };
 
-        if (!response.ok) return { success: false, error: 'Failed to update comment like' };
+    if (redditCommentsRpcUnsupported) {
+        try {
+            return await legacyLikeFallback();
+        } catch (e) {
+            return { success: false, error: 'Network error while updating vote' };
+        }
+    }
+
+    try {
+        const response = await callSupabaseRpc('toggle_comment_vote', {
+            p_user_id: getOrCreateUserId(),
+            p_client_token: getOrCreateUserToken(),
+            p_comment_id: cleanId,
+            p_vote: cleanVote
+        });
+
+        if (await shouldFallbackWithoutRedditRpc(response)) {
+            redditCommentsRpcUnsupported = true;
+            return await legacyLikeFallback();
+        }
+
+        if (!response.ok) return { success: false, error: 'Failed to update comment vote' };
         const data = await response.json();
+        if (data && data.success) {
+            writeLocalVoteOverride(cleanId, 0);
+        }
         return { ...(data || { success: false }), synced: true };
     } catch (e) {
-        return { success: false, error: 'Network error while updating like' };
+        return { success: false, error: 'Network error while updating vote' };
     }
 }
 
 /**
- * Delete own comment from an episode.
+ * Backward-compatible wrapper preserving upvote behavior.
+ */
+export async function toggleCommentLike(commentId) {
+    return toggleCommentVote(commentId, 1);
+}
+
+/**
+ * Delete own comment (and its nested replies) from an episode.
  */
 export async function deleteEpisodeComment(commentId) {
     const cleanId = String(commentId || '').trim();
@@ -886,12 +1159,24 @@ export async function deleteEpisodeComment(commentId) {
         for (const epId of Object.keys(store)) {
             const arr = store[epId];
             if (!Array.isArray(arr)) continue;
-            const next = arr.filter(c => c.id !== cleanId);
-            if (next.length !== arr.length) {
-                store[epId] = next;
-                writeLocalCommentsStore(store);
-                return { success: true, deleted_id: cleanId, synced: false };
+            if (!arr.some((c) => String(c.id) === cleanId)) continue;
+
+            const toDelete = new Set([cleanId]);
+            let added = true;
+            while (added) {
+                added = false;
+                arr.forEach((c) => {
+                    if (c.parent_id && toDelete.has(String(c.parent_id)) && !toDelete.has(String(c.id))) {
+                        toDelete.add(String(c.id));
+                        added = true;
+                    }
+                });
             }
+
+            const next = arr.filter((c) => !toDelete.has(String(c.id)));
+            store[epId] = next;
+            writeLocalCommentsStore(store);
+            return { success: true, deleted_id: cleanId, deleted_count: toDelete.size, synced: false };
         }
         return { success: false, error: 'Comment not found' };
     };
