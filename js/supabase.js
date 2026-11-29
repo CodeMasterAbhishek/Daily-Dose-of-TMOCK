@@ -3,7 +3,7 @@
  * 100% Serverless, $0/month, powered by Supabase REST API.
  * Uses native fetch for zero latency and zero CDN dependency.
  */
-import { getSelectedAvatarId, normalizeAvatarId } from './avatars.js?v=49';
+import { getSelectedAvatarId, normalizeAvatarId } from './avatars.js?v=50';
 
 export const SUPABASE_CONFIG = {
     url: 'https://rxubsmawvuigofveqyza.supabase.co',
@@ -19,7 +19,24 @@ let reactionsBackendMissing = false;
 let commentsBackendMissing = false;
 let avatarColumnMissing = false;
 let avatarRpcParamUnsupported = false;
+let handleCheckRpcMissing = false;
 const reactionSummaryCache = new Map();
+
+function escapeLikePattern(str) {
+    return String(str || '').replace(/[\\%_]/g, '\\$&');
+}
+
+async function shouldFallbackWithoutAvatarParam(response) {
+    if (!response) return false;
+    if (response.status === 404) return true;
+    if (response.status !== 400) return false;
+    try {
+        const errText = await response.clone().text();
+        return /p_avatar_id|Could not find the function|PGRST202/i.test(errText);
+    } catch (e) {
+        return false;
+    }
+}
 
 function readLocalReactionsMap() {
     try {
@@ -123,9 +140,9 @@ export function getOrCreateUserToken() {
 
 /**
  * Check if a username / handle is already taken by another registered user.
- * Case-insensitive match via Supabase REST API (ilike).
+ * Prefers server-side exact case-insensitive RPC; falls back to escaped ilike REST check.
  */
-export async function isHandleTaken(handle, currentUserId, myWatchedCount = 0) {
+export async function isHandleTaken(handle, currentUserId, _myWatchedCount = 0) {
     if (!isSupabaseConfigured() || !handle) return false;
     const cleanHandle = handle.trim();
     if (!cleanHandle) return false;
@@ -137,11 +154,26 @@ export async function isHandleTaken(handle, currentUserId, myWatchedCount = 0) {
 
     const cleanBaseUrl = getCleanBaseUrl();
     const myId = currentUserId || getOrCreateUserId();
-    const myCount = Number(myWatchedCount) || 0;
 
     try {
+        if (!handleCheckRpcMissing) {
+            const rpcRes = await callSupabaseRpc('is_handle_available', {
+                p_handle: cleanHandle,
+                p_user_id: myId
+            });
+            if (rpcRes.status === 404) {
+                handleCheckRpcMissing = true;
+            } else if (rpcRes.ok) {
+                const rpcData = await rpcRes.json();
+                if (rpcData && typeof rpcData.available === 'boolean') {
+                    return !rpcData.available;
+                }
+            }
+        }
+
+        const escapedHandle = escapeLikePattern(cleanHandle);
         const response = await fetch(
-            `${cleanBaseUrl}/rest/v1/leaderboard?select=user_id,handle,watched_count,watch_hours&handle=ilike.${encodeURIComponent(cleanHandle)}`,
+            `${cleanBaseUrl}/rest/v1/leaderboard?select=user_id,handle&handle=ilike.${encodeURIComponent(escapedHandle)}`,
             {
                 method: 'GET',
                 headers: {
@@ -155,32 +187,10 @@ export async function isHandleTaken(handle, currentUserId, myWatchedCount = 0) {
         if (!response.ok) return false;
         const matches = await response.json();
         if (Array.isArray(matches) && matches.length > 0) {
-            // Check if current user is one of the matches
-            const myMatch = matches.find(m => m.user_id === myId);
-            if (myMatch) {
-                const recordedCount = Math.max(myCount, Number(myMatch.watched_count) || 0);
-                const otherWithMore = matches.some(m => m.user_id !== myId && (Number(m.watched_count) || 0) > recordedCount);
-                if (!otherWithMore) {
-                    return false; // Current user is the legitimate owner/holder of this handle!
-                }
-            }
-
-            // Filter to other users who have this handle
-            const otherUsers = matches.filter(m => m.user_id !== myId);
-            if (otherUsers.length === 0) {
-                return false;
-            }
-
-            // An inactive placeholder account with 0 episodes does NOT block a real user with watched episodes!
-            const activeCompetitors = otherUsers.filter(m => {
-                const otherEps = Number(m.watched_count) || 0;
-                if (otherEps === 0 && myCount > 0) {
-                    return false;
-                }
-                return true;
-            });
-
-            return activeCompetitors.length > 0;
+            const normalizedTarget = cleanHandle.toLowerCase();
+            return matches.some(
+                (m) => m && m.user_id !== myId && String(m.handle || '').trim().toLowerCase() === normalizedTarget
+            );
         }
         return false;
     } catch (e) {
@@ -235,7 +245,7 @@ export async function syncUserToCloud({ handle, watchedCount, watchHours, fanTie
             avatarRpcParamUnsupported ? basePayload : { ...basePayload, p_avatar_id: resolvedAvatar }
         );
 
-        if (!avatarRpcParamUnsupported && (response.status === 404 || response.status === 400)) {
+        if (!avatarRpcParamUnsupported && await shouldFallbackWithoutAvatarParam(response)) {
             avatarRpcParamUnsupported = true;
             response = await postSync(basePayload);
         }
@@ -247,6 +257,15 @@ export async function syncUserToCloud({ handle, watchedCount, watchHours, fanTie
         }
 
         const data = await response.json();
+        if (data && data.success === false) {
+            return {
+                success: false,
+                code: data.code,
+                reason: data.code || 'rpc_rejected',
+                error: data.error,
+                data
+            };
+        }
         return { success: true, data };
     } catch (err) {
         console.warn('Network error syncing stats:', err);
@@ -255,29 +274,49 @@ export async function syncUserToCloud({ handle, watchedCount, watchHours, fanTie
 }
 
 /**
- * Report a dead/blocked YouTube link to the backend for Auto-Healing.
- * This table is only read securely by the Python GitHub Action, avoiding XSS risks.
+ * Report a dead/blocked YouTube link via validated RPC (with pre-migration REST fallback).
  */
 export async function reportDeadLinkToCloud(epNumber, videoId) {
     if (!isSupabaseConfigured()) return { success: false };
-    
+
+    const cleanEp = parseInt(epNumber, 10);
+    const cleanVid = String(videoId || '').trim();
+    if (!Number.isFinite(cleanEp) || cleanEp <= 0 || cleanEp > 6000) {
+        return { success: false };
+    }
+    if (!/^[A-Za-z0-9_-]{11}$/.test(cleanVid)) {
+        return { success: false };
+    }
+
     try {
-        const baseUrl = getCleanBaseUrl();
-        const response = await fetch(`${baseUrl}/rest/v1/dead_links`, {
-            method: 'POST',
-            headers: {
-                'apikey': SUPABASE_CONFIG.anonKey,
-                'Authorization': `Bearer ${SUPABASE_CONFIG.anonKey}`,
-                'Content-Type': 'application/json',
-                'Prefer': 'return=minimal'
-            },
-            body: JSON.stringify({
-                episode_number: epNumber,
-                video_id: videoId
-            })
+        let response = await callSupabaseRpc('report_dead_link', {
+            p_user_id: getOrCreateUserId(),
+            p_client_token: getOrCreateUserToken(),
+            p_episode_number: cleanEp,
+            p_video_id: cleanVid
         });
-        
-        return { success: response.ok };
+
+        if (response.status === 404) {
+            const baseUrl = getCleanBaseUrl();
+            response = await fetch(`${baseUrl}/rest/v1/dead_links`, {
+                method: 'POST',
+                headers: {
+                    'apikey': SUPABASE_CONFIG.anonKey,
+                    'Authorization': `Bearer ${SUPABASE_CONFIG.anonKey}`,
+                    'Content-Type': 'application/json',
+                    'Prefer': 'return=minimal'
+                },
+                body: JSON.stringify({
+                    episode_number: cleanEp,
+                    video_id: cleanVid
+                })
+            });
+            return { success: response.ok };
+        }
+
+        if (!response.ok) return { success: false };
+        const data = await response.json().catch(() => ({}));
+        return { success: Boolean(!data || data.success !== false) };
     } catch (e) {
         console.error('Failed to report dead link:', e);
         return { success: false };
@@ -285,8 +324,7 @@ export async function reportDeadLinkToCloud(epNumber, videoId) {
 }
 
 /**
- * Fetch crowdsourced dead/blocked YouTube links so visitors share the verification state
- * without needing to run background test players for known dead links.
+ * Fetch crowdsourced dead/blocked YouTube links so visitors share verification state.
  */
 export async function fetchKnownDeadLinks() {
     if (!isSupabaseConfigured()) return [];
@@ -302,7 +340,7 @@ export async function fetchKnownDeadLinks() {
         });
         if (!response.ok) return [];
         const rows = await response.json();
-        return (rows || []).map(r => r.video_id).filter(Boolean);
+        return [...new Set((rows || []).map(r => r.video_id).filter(Boolean))];
     } catch (e) {
         return [];
     }
@@ -378,13 +416,66 @@ export async function fetchGlobalLeaderboard(limit = 50) {
 export async function fetchUserGlobalRank(watchedCount, watchHours) {
     if (!isSupabaseConfigured()) return null;
     const cleanBaseUrl = getCleanBaseUrl();
+    const myUserId = getOrCreateUserId();
     try {
-        const headers = { 'apikey': SUPABASE_CONFIG.anonKey, 'Authorization': `Bearer ${SUPABASE_CONFIG.anonKey}`, 'Prefer': 'count=exact', 'Range-Unit': 'items', 'Range': '0-0' };
-        const res1 = await fetch(`${cleanBaseUrl}/rest/v1/leaderboard?select=user_id&watched_count=gt.${watchedCount}`, { headers });
-        const res2 = await fetch(`${cleanBaseUrl}/rest/v1/leaderboard?select=user_id&watched_count=eq.${watchedCount}&watch_hours=gt.${watchHours}`, { headers });
-        const getCount = (r) => { const cr = r.headers.get('Content-Range'); return cr ? parseInt(cr.split('/')[1], 10) : 0; };
+        // Prefer exact displayed position when the user is within Top 50 so Certificate & Leaderboard always agree
+        const topData = await fetchGlobalLeaderboard(50);
+        if (topData && Array.isArray(topData.fans)) {
+            const topMatch = topData.fans.find((f) => f.isUser);
+            if (topMatch) {
+                const parsedRank = parseInt(topMatch.rank, 10);
+                if (Number.isFinite(parsedRank) && parsedRank > 0) {
+                    return parsedRank;
+                }
+            }
+        }
+
+        const headers = {
+            'apikey': SUPABASE_CONFIG.anonKey,
+            'Authorization': `Bearer ${SUPABASE_CONFIG.anonKey}`,
+            'Prefer': 'count=exact',
+            'Range-Unit': 'items',
+            'Range': '0-0'
+        };
+
+        let effectiveCount = Number(watchedCount) || 0;
+        let effectiveHours = Math.max(0, Number(watchHours) || 0);
+
+        // Read caller's stored row (matching DB ROUND(..., 4) precision) so rounding never shifts rank
+        try {
+            const selfRes = await fetch(
+                `${cleanBaseUrl}/rest/v1/leaderboard?select=watched_count,watch_hours&user_id=eq.${encodeURIComponent(myUserId)}&limit=1`,
+                {
+                    method: 'GET',
+                    headers: {
+                        'apikey': SUPABASE_CONFIG.anonKey,
+                        'Authorization': `Bearer ${SUPABASE_CONFIG.anonKey}`,
+                        'Accept': 'application/json'
+                    }
+                }
+            );
+            if (selfRes.ok) {
+                const selfRows = await selfRes.json();
+                if (Array.isArray(selfRows) && selfRows[0]) {
+                    effectiveCount = Math.max(effectiveCount, Number(selfRows[0].watched_count) || 0);
+                    effectiveHours = Math.max(effectiveHours, Number(selfRows[0].watch_hours) || 0);
+                }
+            }
+        } catch (e) {}
+
+        const hoursParam = effectiveHours.toFixed(4);
+        const excludeSelf = `&user_id=neq.${encodeURIComponent(myUserId)}`;
+        const res1 = await fetch(`${cleanBaseUrl}/rest/v1/leaderboard?select=user_id&watched_count=gt.${effectiveCount}${excludeSelf}`, { headers });
+        const res2 = await fetch(`${cleanBaseUrl}/rest/v1/leaderboard?select=user_id&watched_count=eq.${effectiveCount}&watch_hours=gt.${hoursParam}${excludeSelf}`, { headers });
+        const getCount = (r) => {
+            const cr = r.headers.get('Content-Range');
+            const parsed = cr ? parseInt(cr.split('/')[1], 10) : 0;
+            return Number.isFinite(parsed) ? parsed : 0;
+        };
         return getCount(res1) + getCount(res2) + 1;
-    } catch (e) { return null; }
+    } catch (e) {
+        return null;
+    }
 }
 
 /**
@@ -671,7 +762,7 @@ export async function postEpisodeComment(episodeId, handle, content, avatarId = 
             avatarRpcParamUnsupported ? basePayload : { ...basePayload, p_avatar_id: resolvedAvatar }
         );
 
-        if (!avatarRpcParamUnsupported && (response.status === 404 || response.status === 400)) {
+        if (!avatarRpcParamUnsupported && await shouldFallbackWithoutAvatarParam(response)) {
             avatarRpcParamUnsupported = true;
             response = await callSupabaseRpc('post_episode_comment', basePayload);
         }

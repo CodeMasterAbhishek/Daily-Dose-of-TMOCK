@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="270" viewBox="0 0 480 270" role="img" aria-label="TMKOC Episode Placeholder">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#18181b"/>
+      <stop offset="100%" stop-color="#1e1b4b"/>
+    </linearGradient>
+  </defs>
+  <rect width="480" height="270" fill="url(#bg)"/>
+  <circle cx="240" cy="116" r="34" fill="#818cf8" fill-opacity="0.18" stroke="#818cf8" stroke-width="2"/>
+  <polygon points="231,100 231,132 257,116" fill="#c7d2fe"/>
+  <text x="240" y="182" text-anchor="middle" fill="#e0e7ff" font-family="system-ui, -apple-system, sans-serif" font-size="18" font-weight="800" letter-spacing="0.8">DAILY DOSE OF TMKOC</text>
+  <text x="240" y="205" text-anchor="middle" fill="#a5b4fc" font-family="system-ui, -apple-system, sans-serif" font-size="12" font-weight="600">Preview Unavailable</text>
+</svg>

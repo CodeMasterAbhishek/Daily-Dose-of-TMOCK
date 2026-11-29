@@ -1,0 +1,522 @@
+/**
+ * Client-side persistence, watch progress tracking, geo/availability cache, and master catalog state.
+ */
+import { fetchKnownDeadLinks } from './supabase.js?v=50';
+
+export const STORAGE_COMPLETED = 'tmkoc_completed_watched_eps';
+export const STORAGE_COMPLETED_SHORTS = 'tmkoc_completed_shorts';
+export const STORAGE_TIMESTAMPS = 'tmkoc_timestamps';
+export const STORAGE_EXACT_WATCH_SECONDS = 'tmkoc_exact_watch_seconds';
+export const STORAGE_HANDLE = 'tmkoc_user_handle';
+export const STORAGE_CUSTOM_NAME_SET = 'tmkoc_custom_name_set';
+export const STORAGE_STREAK = 'tmkoc_streak_data';
+export const STORAGE_ACTIVITY = 'tmkoc_activity_log';
+export const STORAGE_LAST_OPENED = 'tmkoc_last_opened';
+export const STORAGE_WATCH_HISTORY = 'tmkoc_watch_history';
+const MAX_WATCH_HISTORY = 250;
+
+const allArticlesMap = {};
+const masterEpNumberMap = {};
+let masterArticlesList = [];
+let masterStorylinesList = [];
+let memoryCheckerCache = null;
+
+export function registerMasterArticles(articles) {
+    masterArticlesList = Array.isArray(articles) ? articles : [];
+    masterArticlesList.forEach((art) => {
+        allArticlesMap[art.id] = art;
+        masterEpNumberMap[art.epNumber] = art;
+    });
+}
+
+export function registerMasterStorylines(storylines) {
+    masterStorylinesList = Array.isArray(storylines) ? storylines : [];
+}
+
+export function getMasterArticlesList() {
+    return masterArticlesList;
+}
+
+export function getMasterStorylinesList() {
+    return masterStorylinesList;
+}
+
+export function getArticleById(id) {
+    return allArticlesMap[id] || masterEpNumberMap[id] || null;
+}
+
+export function getArticleByEpNumber(epNum) {
+    return masterEpNumberMap[epNum] || allArticlesMap[`ep_${epNum}`] || allArticlesMap[epNum] || null;
+}
+
+export function resolveArticleByParam(epParam) {
+    if (!epParam) return null;
+    const clean = String(epParam).trim();
+    const numMatch = clean.match(/^(?:ep_)?(\d+)$/i);
+    const numericEp = numMatch ? parseInt(numMatch[1], 10) : parseInt(clean, 10);
+    return (numericEp && masterEpNumberMap[numericEp]) || allArticlesMap[clean] || (numericEp && allArticlesMap[`ep_${numericEp}`]) || null;
+}
+
+export function getCompletedWatchedList() {
+    try {
+        return JSON.parse(localStorage.getItem(STORAGE_COMPLETED) || '[]');
+    } catch (e) {
+        return [];
+    }
+}
+
+export function getCompletedShortsList() {
+    try {
+        return JSON.parse(localStorage.getItem(STORAGE_COMPLETED_SHORTS) || '[]');
+    } catch (e) {
+        return [];
+    }
+}
+
+export function getExactWatchSeconds() {
+    try {
+        let secs = parseInt(localStorage.getItem(STORAGE_EXACT_WATCH_SECONDS) || '0', 10);
+        const completed = getCompletedWatchedList();
+        const completedShorts = getCompletedShortsList();
+        const minSecs = (completed.length * 1260 * 0.90) + (completedShorts.length * 600 * 0.90);
+        if (secs < minSecs) {
+            secs = Math.round(minSecs);
+            localStorage.setItem(STORAGE_EXACT_WATCH_SECONDS, secs);
+        }
+        return secs;
+    } catch (e) {
+        return 0;
+    }
+}
+
+export function getTimestamps() {
+    try {
+        return JSON.parse(localStorage.getItem(STORAGE_TIMESTAMPS) || '{}');
+    } catch (e) {
+        return {};
+    }
+}
+
+export function getStreakData() {
+    try {
+        return JSON.parse(localStorage.getItem(STORAGE_STREAK) || '{}');
+    } catch (e) {
+        return {};
+    }
+}
+
+function formatLocalDateStr(date = new Date()) {
+    const year = date.getFullYear();
+    const month = String(date.getMonth() + 1).padStart(2, '0');
+    const day = String(date.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+}
+
+export function updateStreak() {
+    const data = getStreakData();
+    const today = formatLocalDateStr();
+
+    if (data.lastWatchDate === today) return data;
+
+    const yesterday = new Date();
+    yesterday.setDate(yesterday.getDate() - 1);
+    const yesterdayStr = formatLocalDateStr(yesterday);
+
+    let currentStreak = data.currentStreak || 0;
+    let longestStreak = data.longestStreak || 0;
+
+    if (data.lastWatchDate === yesterdayStr) {
+        currentStreak += 1;
+    } else {
+        currentStreak = 1;
+    }
+
+    if (currentStreak > longestStreak) {
+        longestStreak = currentStreak;
+    }
+
+    const updated = { currentStreak, longestStreak, lastWatchDate: today };
+    localStorage.setItem(STORAGE_STREAK, JSON.stringify(updated));
+
+    if (currentStreak > 1) {
+        logActivity('streak', `${currentStreak} days in a row`);
+    }
+
+    return updated;
+}
+
+export function logActivity(type, title, durationSecs = null) {
+    try {
+        const log = JSON.parse(localStorage.getItem(STORAGE_ACTIVITY) || '[]');
+        if (log.length > 0 && log[0].type === type && log[0].title === title) {
+            log[0].date = new Date().toISOString();
+            if (durationSecs !== null) log[0].duration = durationSecs;
+        } else {
+            log.unshift({ type, title, date: new Date().toISOString(), duration: durationSecs });
+            if (log.length > 20) log.length = 20;
+        }
+        localStorage.setItem(STORAGE_ACTIVITY, JSON.stringify(log));
+    } catch (e) {}
+}
+
+export function getRecentActivity(limit = 10) {
+    try {
+        const log = JSON.parse(localStorage.getItem(STORAGE_ACTIVITY) || '[]');
+        return log.slice(0, limit);
+    } catch (e) {
+        return [];
+    }
+}
+
+function writeWatchHistoryRaw(entries) {
+    try {
+        localStorage.setItem(STORAGE_WATCH_HISTORY, JSON.stringify(entries.slice(0, MAX_WATCH_HISTORY)));
+    } catch (e) {}
+}
+
+function buildLegacyWatchHistory() {
+    const entries = [];
+    const seen = new Set();
+    const timestamps = getTimestamps();
+    const completedSet = new Set(getCompletedWatchedList());
+    const completedShortsSet = new Set(getCompletedShortsList());
+    const now = Date.now();
+
+    // 1. Pull chronological watch items from existing activity log first
+    try {
+        const log = JSON.parse(localStorage.getItem(STORAGE_ACTIVITY) || '[]');
+        log.forEach((item, idx) => {
+            if (!item || item.type !== 'watch' || !item.title) return;
+            const match = String(item.title).match(/Episode\s+(\d+)/i);
+            if (!match) return;
+            const art = getArticleByEpNumber(parseInt(match[1], 10));
+            const epId = art ? art.id : `ep_${match[1]}`;
+            if (seen.has(epId)) return;
+            seen.add(epId);
+            entries.push({
+                id: epId,
+                epNumber: art ? art.epNumber : parseInt(match[1], 10),
+                watchedAt: item.date || new Date(now - idx * 60000).toISOString(),
+                durationSecs: Number(timestamps[epId] ?? item.duration) || 0,
+                completed: completedSet.has(epId),
+                isShort: completedShortsSet.has(epId) && !completedSet.has(epId)
+            });
+        });
+    } catch (e) {}
+
+    // 2. Include older started timestamps or completed items not in recent 20 activity events
+    const appendById = (epId, offsetIdx) => {
+        if (!epId || seen.has(epId)) return;
+        const art = getArticleById(epId) || resolveArticleByParam(epId);
+        const canonicalId = art ? art.id : epId;
+        if (seen.has(canonicalId)) return;
+        seen.add(canonicalId);
+        entries.push({
+            id: canonicalId,
+            epNumber: art ? art.epNumber : (parseInt(String(canonicalId).replace(/\D+/g, ''), 10) || 0),
+            watchedAt: new Date(now - (entries.length + offsetIdx + 1) * 60000).toISOString(),
+            durationSecs: Number(timestamps[canonicalId]) || 0,
+            completed: completedSet.has(canonicalId),
+            isShort: completedShortsSet.has(canonicalId) && !completedSet.has(canonicalId)
+        });
+    };
+
+    Object.keys(timestamps).reverse().forEach((id, i) => appendById(id, i));
+    getCompletedWatchedList().slice().reverse().forEach((id, i) => appendById(id, i));
+    getCompletedShortsList().slice().reverse().forEach((id, i) => appendById(id, i));
+
+    return entries.slice(0, MAX_WATCH_HISTORY);
+}
+
+function readWatchHistoryRaw() {
+    try {
+        const raw = localStorage.getItem(STORAGE_WATCH_HISTORY);
+        if (raw === null) {
+            const migrated = buildLegacyWatchHistory();
+            writeWatchHistoryRaw(migrated);
+            return migrated;
+        }
+        const parsed = JSON.parse(raw);
+        return Array.isArray(parsed) ? parsed : [];
+    } catch (e) {
+        return [];
+    }
+}
+
+function notifyWatchHistoryUpdated() {
+    try {
+        window.dispatchEvent(new CustomEvent('tmkoc:history-updated'));
+    } catch (e) {}
+}
+
+export function recordWatchHistory(id, { durationSecs = null, completed = null, isShort = null, touchTimestamp = true } = {}) {
+    if (!id) return;
+    try {
+        const article = getArticleById(id) || resolveArticleByParam(id);
+        const canonicalId = article ? article.id : String(id);
+        const epNum = article ? article.epNumber : (parseInt(String(canonicalId).replace(/\D+/g, ''), 10) || 0);
+        const list = readWatchHistoryRaw();
+        const existingIdx = list.findIndex((item) => item && item.id === canonicalId);
+        const existing = existingIdx >= 0 ? list[existingIdx] : null;
+        const timestamps = getTimestamps();
+        const completedFull = getCompletedWatchedList().includes(canonicalId);
+
+        const nextDuration = durationSecs !== null
+            ? Math.max(0, Math.floor(Number(durationSecs) || 0))
+            : (existing ? existing.durationSecs : Math.max(0, Math.floor(Number(timestamps[canonicalId]) || 0)));
+
+        const entry = {
+            id: canonicalId,
+            epNumber: epNum,
+            watchedAt: (touchTimestamp || !existing?.watchedAt) ? new Date().toISOString() : existing.watchedAt,
+            durationSecs: nextDuration,
+            completed: completed !== null ? Boolean(completed || completedFull) : Boolean(existing?.completed || completedFull),
+            isShort: isShort !== null ? Boolean(isShort) : Boolean(existing?.isShort)
+        };
+
+        if (existingIdx >= 0) {
+            list.splice(existingIdx, 1);
+        }
+        if (touchTimestamp || existingIdx < 0) {
+            list.unshift(entry);
+        } else {
+            list.splice(existingIdx, 0, entry);
+        }
+
+        writeWatchHistoryRaw(list);
+        notifyWatchHistoryUpdated();
+    } catch (e) {}
+}
+
+export function getWatchHistory() {
+    const rawList = readWatchHistoryRaw();
+    const timestamps = getTimestamps();
+    const completedSet = new Set(getCompletedWatchedList());
+    const completedShortsSet = new Set(getCompletedShortsList());
+
+    return rawList
+        .map((item) => {
+            if (!item || !item.id) return null;
+            const article = getArticleById(item.id) || (item.epNumber ? getArticleByEpNumber(item.epNumber) : null);
+            const liveSecs = timestamps[item.id] !== undefined ? Number(timestamps[item.id]) : (Number(item.durationSecs) || 0);
+            const isFullCompleted = completedSet.has(item.id);
+            const isShortCompleted = !isFullCompleted && (completedShortsSet.has(item.id) || Boolean(item.isShort));
+            return {
+                id: item.id,
+                epNumber: article ? article.epNumber : item.epNumber,
+                watchedAt: item.watchedAt,
+                durationSecs: Math.max(0, Math.floor(liveSecs || 0)),
+                completed: isFullCompleted || Boolean(item.completed),
+                isShortCompleted,
+                article
+            };
+        })
+        .filter((entry) => entry && entry.article);
+}
+
+export function removeWatchHistoryItem(id) {
+    if (!id) return;
+    const next = readWatchHistoryRaw().filter((item) => item && item.id !== id);
+    writeWatchHistoryRaw(next);
+    notifyWatchHistoryUpdated();
+}
+
+export function clearWatchHistory() {
+    writeWatchHistoryRaw([]);
+    notifyWatchHistoryUpdated();
+}
+
+export function getCurrentCommentHandle() {
+    const saved = (localStorage.getItem(STORAGE_HANDLE) || '').trim();
+    return saved || 'Gokuldham Resident';
+}
+
+export function getFanLevel(watchedCount) {
+    if (watchedCount >= 1000) return { title: 'Gokuldham Legend', color: 'var(--text-primary)' };
+    if (watchedCount >= 301) return { title: "Bapuji's Favorite", color: 'var(--text-primary)' };
+    if (watchedCount >= 51) return { title: 'Soda Shop Regular', color: 'var(--text-primary)' };
+    return { title: 'Gokuldham Resident', color: 'var(--text-primary)' };
+}
+
+export function recordCompletedEpisode(id) {
+    let newlyAdded = false;
+    try {
+        const completed = getCompletedWatchedList();
+        if (!completed.includes(id)) {
+            const prevLevel = getFanLevel(completed.length).title;
+            completed.push(id);
+            localStorage.setItem(STORAGE_COMPLETED, JSON.stringify(completed));
+
+            updateStreak();
+
+            const article = getArticleById(id);
+            const epTitle = article ? `Episode ${article.epNumber}` : 'Episode';
+            logActivity('watch', epTitle);
+
+            const newLevel = getFanLevel(completed.length).title;
+            if (newLevel !== prevLevel) {
+                logActivity('level', newLevel);
+            }
+            newlyAdded = true;
+        }
+        recordWatchHistory(id, { completed: true, isShort: false, touchTimestamp: true });
+        const elements = document.querySelectorAll(`[data-id="${id}"]`);
+        elements.forEach((el) => {
+            el.classList.remove('watched-clip-article', 'clip-watched-upgrade-article');
+            el.classList.add('read-article', 'watched-article');
+        });
+    } catch (e) {}
+    return newlyAdded;
+}
+
+export function recordCompletedShort(id) {
+    let newlyAdded = false;
+    try {
+        const completedShorts = getCompletedShortsList();
+        if (!completedShorts.includes(id)) {
+            completedShorts.push(id);
+            localStorage.setItem(STORAGE_COMPLETED_SHORTS, JSON.stringify(completedShorts));
+
+            updateStreak();
+
+            const article = getArticleById(id);
+            const epTitle = article ? `Episode ${article.epNumber} (Clip)` : 'Episode Clip';
+            logActivity('watch', epTitle);
+            newlyAdded = true;
+        }
+        recordWatchHistory(id, { isShort: true, touchTimestamp: true });
+
+        const completedFull = getCompletedWatchedList();
+        if (!completedFull.includes(id)) {
+            const elements = document.querySelectorAll(`[data-id="${id}"]`);
+            elements.forEach((el) => {
+                el.classList.remove('watched-article', 'clip-watched-upgrade-article');
+                el.classList.add('watched-clip-article');
+            });
+        }
+    } catch (e) {}
+    return newlyAdded;
+}
+
+export function getCheckerCache() {
+    if (memoryCheckerCache) return memoryCheckerCache;
+    try {
+        const cache = JSON.parse(localStorage.getItem('tmkoc_checker_cache') || '{}');
+        const now = Date.now();
+        let changed = false;
+        for (const key in cache) {
+            if (now - cache[key].timestamp > 86400000) {
+                delete cache[key];
+                changed = true;
+            }
+        }
+        if (changed) {
+            localStorage.setItem('tmkoc_checker_cache', JSON.stringify(cache));
+        }
+        memoryCheckerCache = cache;
+        return cache;
+    } catch (e) {
+        return {};
+    }
+}
+
+export function setCheckerCache(videoId, isUnavailable) {
+    if (!videoId) return;
+    try {
+        const cache = getCheckerCache();
+        cache[videoId] = {
+            isUnavailable,
+            timestamp: Date.now()
+        };
+        memoryCheckerCache = cache;
+        localStorage.setItem('tmkoc_checker_cache', JSON.stringify(cache));
+    } catch (e) {}
+}
+
+export function isVideoKnownUnavailable(videoId, cache = getCheckerCache()) {
+    return Boolean(videoId && cache[videoId] && cache[videoId].isUnavailable === true);
+}
+
+export function isVideoKnownAvailable(videoId, cache = getCheckerCache()) {
+    return Boolean(videoId && cache[videoId] && cache[videoId].isUnavailable === false);
+}
+
+export function getEpisodeCandidates(article) {
+    if (!article) return [];
+    const seen = new Set();
+    const list = [];
+    const add = (videoId, tier) => {
+        if (videoId && !seen.has(videoId)) {
+            seen.add(videoId);
+            list.push({ videoId, tier });
+        }
+    };
+    add(article.videoId, 'main');
+    if (Array.isArray(article.robustFallbacks)) {
+        article.robustFallbacks.forEach((id) => add(id, 'backup'));
+    }
+    if (Array.isArray(article.robustShorts)) {
+        article.robustShorts.forEach((id) => add(id, 'short'));
+    }
+    return list;
+}
+
+export function getArticleAvailabilityState(article, cache = getCheckerCache()) {
+    const candidates = getEpisodeCandidates(article);
+    if (candidates.length === 0) {
+        return { allUnavailable: false, isFallbackShort: false };
+    }
+    const hasPlayableFull = candidates.some((c) => c.tier !== 'short' && !isVideoKnownUnavailable(c.videoId, cache));
+    const hasPlayableShort = candidates.some((c) => c.tier === 'short' && !isVideoKnownUnavailable(c.videoId, cache));
+    return {
+        allUnavailable: !hasPlayableFull && !hasPlayableShort,
+        isFallbackShort: !hasPlayableFull && hasPlayableShort
+    };
+}
+
+export async function initializeIpCache() {
+    const ipFetchPromise = (async () => {
+        const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        const timer = controller ? setTimeout(() => controller.abort(), 2000) : null;
+        try {
+            const res = await fetch('https://api.ipify.org?format=json', controller ? { signal: controller.signal } : undefined);
+            const data = await res.json();
+            const encoder = new TextEncoder();
+            const hashBuffer = await crypto.subtle.digest('SHA-256', encoder.encode(data.ip));
+            const hashArray = Array.from(new Uint8Array(hashBuffer));
+            const ipHash = hashArray.map((b) => b.toString(16).padStart(2, '0')).join('');
+
+            const lastHash = localStorage.getItem('tmkoc_last_ip_hash');
+            if (lastHash && lastHash !== ipHash) {
+                localStorage.removeItem('tmkoc_checker_cache');
+                memoryCheckerCache = null;
+            }
+            localStorage.setItem('tmkoc_last_ip_hash', ipHash);
+            localStorage.removeItem('tmkoc_last_ip');
+        } catch (e) {
+        } finally {
+            if (timer) clearTimeout(timer);
+        }
+    })();
+
+    const deadLinksPromise = fetchKnownDeadLinks().catch(() => []);
+    const [, deadVideoIds] = await Promise.all([ipFetchPromise, deadLinksPromise]);
+
+    try {
+        if (deadVideoIds && deadVideoIds.length > 0) {
+            const cache = getCheckerCache();
+            const now = Date.now();
+            let changed = false;
+            deadVideoIds.forEach((vidId) => {
+                if (!cache[vidId] || !cache[vidId].isUnavailable) {
+                    cache[vidId] = { isUnavailable: true, timestamp: now };
+                    changed = true;
+                }
+            });
+            if (changed) {
+                memoryCheckerCache = cache;
+                localStorage.setItem('tmkoc_checker_cache', JSON.stringify(cache));
+            }
+        }
+    } catch (e) {}
+}

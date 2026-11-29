@@ -1,6 +1,8 @@
 -- ==============================================================================
--- Supabase SQL Schema for Daily Dose of TMKOC Global Leaderboard
--- Run this in your Supabase Dashboard: SQL Editor -> New Query -> Run
+-- Supabase Base SQL Schema for Daily Dose of TMKOC Global Leaderboard
+-- Note: Incremental schema updates, RLS lockouts, and SECURITY DEFINER RPCs
+--       (including reactions, comments, 37 avatars, and dead_links hardening)
+--       live in supabase/migrations/ in chronological order.
 -- ==============================================================================
 
 -- 1. Create the leaderboard table
@@ -10,6 +12,7 @@ CREATE TABLE IF NOT EXISTS public.leaderboard (
     watched_count INTEGER DEFAULT 0 CHECK (watched_count >= 0),
     watch_hours NUMERIC(10, 6) DEFAULT 0 CHECK (watch_hours >= 0),
     fan_tier TEXT DEFAULT 'Gokuldham Resident',
+    avatar_id VARCHAR(30) DEFAULT 'default',
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT TIMEZONE('utc'::text, NOW())
 );
 
@@ -22,34 +25,27 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;
 
+DROP TRIGGER IF EXISTS set_updated_at ON public.leaderboard;
 CREATE TRIGGER set_updated_at
-    BEFORE UPDATE ON leaderboard
+    BEFORE UPDATE ON public.leaderboard
     FOR EACH ROW
     EXECUTE FUNCTION update_modified_column();
 
--- 2. Enable Row Level Security (RLS) for security
+-- 2. Enable Row Level Security (RLS) and keep leaderboard strictly read-only for REST
 ALTER TABLE public.leaderboard ENABLE ROW LEVEL SECURITY;
 
--- 3. Policy: Allow everyone to read the leaderboard (SELECT)
-CREATE POLICY "Allow public read access"
+DROP POLICY IF EXISTS "Allow public read access" ON public.leaderboard;
+DROP POLICY IF EXISTS "Public read access" ON public.leaderboard;
+CREATE POLICY "Public read access"
 ON public.leaderboard
 FOR SELECT
 USING (true);
 
--- 4. Policy: Allow visitors to insert their stats record (INSERT)
-CREATE POLICY "Allow public insert access"
-ON public.leaderboard
-FOR INSERT
-WITH CHECK (true);
+REVOKE INSERT, UPDATE, DELETE ON public.leaderboard FROM anon, authenticated;
 
--- 5. Policy: Allow visitors to update their own stats record (UPDATE)
--- Security Note: Since this is a client-side app, users can update any row. Ensure non-negative stats.
-CREATE POLICY "Allow public update access"
-ON public.leaderboard
-FOR UPDATE
-USING (true)
-WITH CHECK (watched_count >= 0 AND watch_hours >= 0);
-
--- 6. Create performance index for fast ranking retrieval
-CREATE INDEX IF NOT EXISTS idx_leaderboard_rank 
+-- 3. Create performance indexes
+CREATE INDEX IF NOT EXISTS idx_leaderboard_rank
 ON public.leaderboard (watched_count DESC, watch_hours DESC);
+
+CREATE INDEX IF NOT EXISTS idx_leaderboard_lower_handle
+ON public.leaderboard (lower(trim(handle)));

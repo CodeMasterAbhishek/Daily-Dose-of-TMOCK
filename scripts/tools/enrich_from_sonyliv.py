@@ -12,7 +12,7 @@ import json
 import time
 from playwright.sync_api import sync_playwright
 
-BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+BASE_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DB_FILE = os.path.join(BASE_DIR, "data", "episodes.json")
 
 def load_db():
@@ -206,7 +206,7 @@ def main():
     import os
 
     # 1. Create/Update the log file
-    log_path = 'data/scraper_log.md'
+    log_path = os.path.join(BASE_DIR, 'data', 'scraper_log.md')
     now = datetime.now().strftime('%Y-%m-%d %I:%M %p')
     log_entry = f'- **{now}**: Scraper ran successfully. Enriched: **{enriched_count}**. Still Missing: **{remaining}**.\n'
     
@@ -224,17 +224,25 @@ def main():
         lf.write('# SonyLIV Scraper Activity Log\n\n')
         lf.writelines(existing_logs)
 
-    # 2. Push to GitHub
+    # 2. Push to GitHub safely (commit only if changed, rebase before push)
     print('Pushing logs and data to GitHub...')
     try:
         import shutil
-        git_cmd = shutil.which('git') or r'C:\Users\perso\MinGit\cmd\git.exe'
-        subprocess.run([git_cmd, 'add', 'data/episodes.json', 'data/scraper_log.md'], check=True)
+        git_cmd = shutil.which('git')
+        if not git_cmd:
+            print("Git executable not found in PATH; skipping auto-push.")
+            return
+        subprocess.run([git_cmd, 'add', 'data/episodes.json', 'data/scraper_log.md'], cwd=BASE_DIR, check=True)
+        diff_res = subprocess.run([git_cmd, 'diff', '--cached', '--quiet'], cwd=BASE_DIR)
+        if diff_res.returncode == 0:
+            print('No changes to commit.')
+            return
         commit_msg = 'chore: Daily SonyLIV Scraper Log (No new episodes)'
         if enriched_count > 0:
             commit_msg = f'Auto-enrich: Added SonyLIV metadata for {enriched_count} missing episodes'
-        subprocess.run([git_cmd, 'commit', '-m', commit_msg], check=True)
-        subprocess.run([git_cmd, 'push', 'origin', 'main'], check=True)
+        subprocess.run([git_cmd, 'commit', '-m', commit_msg], cwd=BASE_DIR, check=True)
+        subprocess.run([git_cmd, 'pull', '--rebase', 'origin', 'main'], cwd=BASE_DIR, check=True)
+        subprocess.run([git_cmd, 'push', 'origin', 'main'], cwd=BASE_DIR, check=True)
         print('Successfully pushed to GitHub!')
     except Exception as e:
         print(f"Failed to push to GitHub: {e}")

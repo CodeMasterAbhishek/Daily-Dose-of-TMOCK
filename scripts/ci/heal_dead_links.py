@@ -9,43 +9,78 @@ sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 from config import JSON_DB_FILE
 
 SUPABASE_URL = os.environ.get('SUPABASE_URL')
-SUPABASE_KEY = os.environ.get('SUPABASE_ANON_KEY')
+SUPABASE_SERVICE_ROLE_KEY = os.environ.get('SUPABASE_SERVICE_ROLE_KEY')
+SUPABASE_ANON_KEY = os.environ.get('SUPABASE_ANON_KEY')
+SUPABASE_READ_KEY = SUPABASE_SERVICE_ROLE_KEY or SUPABASE_ANON_KEY
+SUPABASE_WRITE_KEY = SUPABASE_SERVICE_ROLE_KEY
+_missing_write_key_warned = False
 
-def fetch_dead_links():
-    if not SUPABASE_URL or not SUPABASE_KEY:
+
+def _supabase_headers(api_key, content_type=None):
+    """Build Supabase REST headers supporting both sb_* keys and legacy JWT keys."""
+    headers = {'apikey': api_key}
+    # Supabase sb_secret_/sb_publishable_ keys are opaque tokens (not JWTs) and must not be sent as Bearer tokens.
+    if api_key and not api_key.startswith('sb_'):
+        headers['Authorization'] = f'Bearer {api_key}'
+    if content_type:
+        headers['Content-Type'] = content_type
+    return headers
+
+
+def fetch_dead_links(page_size=1000):
+    if not SUPABASE_URL or not SUPABASE_READ_KEY:
         print("Missing Supabase credentials in environment variables.")
         return []
-        
-    url = f"{SUPABASE_URL.rstrip('/')}/rest/v1/dead_links?select=*"
-    req = urllib.request.Request(url, headers={
-        'apikey': SUPABASE_KEY,
-        'Authorization': f'Bearer {SUPABASE_KEY}',
-        'Content-Type': 'application/json'
-    })
-    
-    try:
-        with urllib.request.urlopen(req) as response:
-            return json.loads(response.read().decode())
-    except urllib.error.HTTPError as e:
-        print(f"Failed to fetch dead links: {e}")
-        return []
-        
+
+    base_url = SUPABASE_URL.rstrip('/')
+    all_rows = []
+    offset = 0
+
+    while True:
+        url = f"{base_url}/rest/v1/dead_links?select=*&order=id.asc&limit={page_size}&offset={offset}"
+        req = urllib.request.Request(url, headers=_supabase_headers(SUPABASE_READ_KEY, 'application/json'))
+        try:
+            with urllib.request.urlopen(req, timeout=15) as response:
+                batch = json.loads(response.read().decode()) or []
+                all_rows.extend(batch)
+                if len(batch) < page_size:
+                    break
+                offset += page_size
+        except urllib.error.HTTPError as e:
+            print(f"Failed to fetch dead links: {e}")
+            break
+        except Exception as e:
+            print(f"Failed to fetch dead links: {e}")
+            break
+
+    return all_rows
+
+
 def delete_dead_link(record_id):
-    url = f"{SUPABASE_URL.rstrip('/')}/rest/v1/dead_links?id=eq.{record_id}"
-    req = urllib.request.Request(url, method='DELETE', headers={
-        'apikey': SUPABASE_KEY,
-        'Authorization': f'Bearer {SUPABASE_KEY}'
-    })
-    try:
-        urllib.request.urlopen(req)
-        return True
-    except:
+    global _missing_write_key_warned
+    if not SUPABASE_URL or not SUPABASE_WRITE_KEY:
+        if not _missing_write_key_warned:
+            print("[WARN] SUPABASE_SERVICE_ROLE_KEY is missing; skipping dead_links DELETE cleanup.")
+            _missing_write_key_warned = True
         return False
 
-def is_video_dead(vid_id):
-    """Check if a video is unavailable or dead by testing its player playability status."""
+    url = f"{SUPABASE_URL.rstrip('/')}/rest/v1/dead_links?id=eq.{record_id}"
+    req = urllib.request.Request(url, method='DELETE', headers=_supabase_headers(SUPABASE_WRITE_KEY))
+    try:
+        with urllib.request.urlopen(req, timeout=15):
+            return True
+    except urllib.error.HTTPError as e:
+        print(f"Failed to delete dead link id={record_id}: HTTP {e.code}")
+        return False
+    except Exception as e:
+        print(f"Failed to delete dead link id={record_id}: {e}")
+        return False
+
+
+def check_video_playability(vid_id):
+    """Return 'OK', 'DEAD', or 'INCONCLUSIVE' for a YouTube video ID."""
     if not vid_id:
-        return True
+        return "DEAD"
     try:
         url = "https://www.youtube.com/youtubei/v1/player"
         payload = json.dumps({
@@ -69,13 +104,27 @@ def is_video_dead(vid_id):
         )
         with urllib.request.urlopen(req, timeout=10) as resp:
             data = json.loads(resp.read().decode("utf-8"))
-            status = data.get("playabilityStatus", {}).get("status", "")
-            # "OK" indicates the video is healthy and playable.
-            # Other statuses (UNPLAYABLE, ERROR, LOGIN_REQUIRED) indicate dead or geo-blocked.
-            return status != "OK"
+            playability = data.get("playabilityStatus", {})
+            status = playability.get("status", "")
+            reason = str(playability.get("reason", "")).lower()
+            if status == "OK":
+                return "OK"
+            if status in ("ERROR", "UNPLAYABLE"):
+                return "DEAD"
+            if status == "LOGIN_REQUIRED":
+                if any(k in reason for k in ("private", "unavailable", "terminated", "removed")):
+                    return "DEAD"
+                print(f"Notice: {vid_id} returned LOGIN_REQUIRED ({reason or 'bot check'}); treating as inconclusive.")
+                return "INCONCLUSIVE"
+            return "INCONCLUSIVE"
     except Exception as e:
         print(f"Notice: Could not probe video {vid_id} status ({e}). Assuming safe.")
-        return False
+        return "INCONCLUSIVE"
+
+
+def is_video_dead(vid_id):
+    """Return True only when YouTube definitively reports the video is unplayable or removed."""
+    return check_video_playability(vid_id) == "DEAD"
 
 def scrape_new_link(ep_number):
     try:
@@ -189,19 +238,22 @@ def main():
             continue
 
         # It's the main video that truly died! Let's find a verified replacement.
-        # First, try to promote a healthy backup
+        # First, try to promote a healthy backup without mutating yt_backups until healed
+        backups = list(ep_data.get('yt_backups') or [])
         promoted = False
-        while ep_data.get('yt_backups'):
-            candidate = ep_data['yt_backups'].pop(0)
+        dead_backups = set()
+        for idx, candidate in enumerate(backups):
             if not is_video_dead(candidate):
                 ep_data['yt_main'] = candidate
+                ep_data['yt_backups'] = backups[idx + 1:]
                 print(f"Promoted verified backup {candidate} to main for Ep {ep_num}")
                 delete_dead_link(record_id)
                 fixed_count += 1
                 promoted = True
                 break
             else:
-                print(f"Backup {candidate} was also dead for Ep {ep_num}. Dropping it.")
+                dead_backups.add(candidate)
+                print(f"Backup {candidate} was also dead for Ep {ep_num}.")
         if promoted:
             continue
             
@@ -209,12 +261,14 @@ def main():
         new_vid = scrape_new_link(ep_num)
         if new_vid and new_vid != dead_vid and not is_video_dead(new_vid):
             ep_data['yt_main'] = new_vid
+            if dead_backups:
+                ep_data['yt_backups'] = [b for b in backups if b not in dead_backups]
             print(f"Replaced dead main video for Ep {ep_num} with new scrape: {new_vid}")
             delete_dead_link(record_id)
             fixed_count += 1
         else:
             print(f"Failed to find a playable replacement for Ep {ep_num} on YouTube.")
-            # Leave it in Supabase to try again tomorrow
+            # Leave backups and report untouched until a working replacement is found
             
     if fixed_count > 0:
         tmp_db = JSON_DB_FILE + ".tmp"

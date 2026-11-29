@@ -1,9 +1,11 @@
 import json
 import asyncio
 import aiohttp
+import os
 import sys
 
 sys.stdout.reconfigure(encoding='utf-8')
+BASE_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 async def check_video(session, sem, ep_num, vid_id, backups, dead_list):
     if not vid_id:
@@ -24,7 +26,7 @@ async def check_video(session, sem, ep_num, vid_id, backups, dead_list):
             dead_list.append((ep_num, "Network Error", len(backups)))
 
 async def main():
-    with open('data/episodes.json', 'r', encoding='utf-8') as f:
+    with open(os.path.join(BASE_DIR, 'data', 'episodes.json'), 'r', encoding='utf-8') as f:
         db = json.load(f)
     
     print(f"Scanning {len(db)} main episodes to see how many are dead...")
@@ -65,8 +67,10 @@ async def main():
         for ep, reason, _ in no_backups[:50]:
             print(f"Ep {ep} - {reason}")
             
-    # Save the list of dead ones to a file so we can heal them instantly
-    with open('data/dead_mains_to_heal.json', 'w') as f:
+    # Save the list of dead ones locally so we can heal them
+    out_path = os.path.join(BASE_DIR, '_local', 'logs', 'dead_mains_to_heal.json')
+    os.makedirs(os.path.dirname(out_path), exist_ok=True)
+    with open(out_path, 'w', encoding='utf-8') as f:
         json.dump([x[0] for x in no_backups], f)
 
 if __name__ == '__main__':

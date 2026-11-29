@@ -1,9 +1,11 @@
 import json
 import asyncio
 import aiohttp
+import os
 import sys
 
 sys.stdout.reconfigure(encoding='utf-8')
+BASE_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 async def fetch_channel(session, sem, vid, channels):
     async with sem:
@@ -24,7 +26,7 @@ async def fetch_channel(session, sem, vid, channels):
             channels['[Network Error]'] = channels.get('[Network Error]', 0) + 1
 
 async def main():
-    with open('data/episodes.json', 'r', encoding='utf-8') as f:
+    with open(os.path.join(BASE_DIR, 'data', 'episodes.json'), 'r', encoding='utf-8') as f:
         db = json.load(f)
     
     vids = set()

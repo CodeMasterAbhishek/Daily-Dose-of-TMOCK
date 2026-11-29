@@ -169,6 +169,15 @@ footer {
   }
 }
 
+@media (max-width: 640px) {
+  header nav {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    max-width: 100%;
+    gap: 6px;
+  }
+}
+
 @media (max-width: 480px) {
   .container {
     padding: 0 var(--space-sm);
@@ -177,7 +186,8 @@ footer {
     gap: 6px;
   }
   .nav-pill-chip {
-    padding: 6px 10px !important;
+    padding: 5px 9px !important;
     font-size: 11px !important;
+    gap: 4px !important;
   }
 }

@@ -1,0 +1,4 @@
+# Full dependencies for local manual utilities under scripts/tools/
+-r requirements.txt
+aiohttp>=3.9.0
+playwright>=1.40.0

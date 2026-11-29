@@ -16,12 +16,16 @@ import webbrowser
 from io import BytesIO
 
 PORT = 5050
-WORKSPACE_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
+MAX_UPLOAD_BYTES = 10 * 1024 * 1024
+ALLOWED_IMAGE_EXTS = ('.png', '.jpg', '.jpeg', '.webp')
+
+WORKSPACE_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 AVATARS_DIR = os.path.join(WORKSPACE_DIR, 'assets', 'avatars')
-BRAIN_DIR = r'C:\Users\perso\.gemini\antigravity\brain\e95d3760-3d6b-4f6a-980e-abd00ddd20da'
-USER_UPLOADED_DIR = os.path.join(BRAIN_DIR, '.user_uploaded')
-DOWNLOADED_REFS_DIR = os.path.join(BRAIN_DIR, 'scratch', 'downloaded_refs')
-STUDIO_UPLOADS_DIR = os.path.join(BRAIN_DIR, 'scratch', 'studio_uploads')
+LOCAL_TOOL_DIR = os.path.join(WORKSPACE_DIR, '_local', 'avatar_studio')
+BRAIN_DIR = os.environ.get('TMKOC_AVATAR_BRAIN_DIR', '')
+USER_UPLOADED_DIR = os.environ.get('TMKOC_UPLOADED_DIR') or (os.path.join(BRAIN_DIR, '.user_uploaded') if BRAIN_DIR else os.path.join(LOCAL_TOOL_DIR, 'uploaded'))
+DOWNLOADED_REFS_DIR = os.environ.get('TMKOC_DOWNLOADED_REFS_DIR') or (os.path.join(BRAIN_DIR, 'scratch', 'downloaded_refs') if BRAIN_DIR else os.path.join(LOCAL_TOOL_DIR, 'downloaded_refs'))
+STUDIO_UPLOADS_DIR = os.environ.get('TMKOC_STUDIO_UPLOADS_DIR') or os.path.join(LOCAL_TOOL_DIR, 'studio_uploads')
 os.makedirs(STUDIO_UPLOADS_DIR, exist_ok=True)
 
 # 37 Gokuldham characters in exact display order
@@ -65,7 +69,29 @@ CHARACTERS = [
     { "id": "bansari", "name": "Bansari", "color": "#db2777", "bg": "rgba(219, 39, 119, 0.16)", "tagline": "Bansari Binjola" }
 ]
 
+CHARACTER_BY_ID = {c["id"]: c for c in CHARACTERS}
+VALID_CHARACTER_IDS = set(CHARACTER_BY_ID.keys())
+
+
+def _safe_subpath(base_dir, rel_path):
+    """Resolve rel_path strictly inside base_dir and verify allowed image extension."""
+    if not base_dir or not rel_path or os.path.isabs(rel_path):
+        return None
+    base_real = os.path.realpath(base_dir)
+    target_real = os.path.realpath(os.path.join(base_real, rel_path))
+    try:
+        if os.path.commonpath([base_real, target_real]) != base_real:
+            return None
+    except ValueError:
+        return None
+    if target_real == base_real or not target_real.lower().endswith(ALLOWED_IMAGE_EXTS):
+        return None
+    return target_real
+
+
 def get_character_sources(char_id):
+    if char_id not in VALID_CHARACTER_IDS:
+        return []
     sources = []
     # 1. Custom uploaded sources
     custom_dir = os.path.join(STUDIO_UPLOADS_DIR, char_id)
@@ -148,15 +174,16 @@ def get_character_sources(char_id):
     return sources
 
 def resolve_image_path(src_type, file_name):
-    if src_type == 'avatar':
-        return os.path.join(AVATARS_DIR, file_name)
-    elif src_type == 'uploaded':
-        return os.path.join(USER_UPLOADED_DIR, file_name)
-    elif src_type == 'ref':
-        return os.path.join(DOWNLOADED_REFS_DIR, file_name)
-    elif src_type == 'custom':
-        return os.path.join(STUDIO_UPLOADS_DIR, file_name)
-    return None
+    base_dirs = {
+        'avatar': AVATARS_DIR,
+        'uploaded': USER_UPLOADED_DIR,
+        'ref': DOWNLOADED_REFS_DIR,
+        'custom': STUDIO_UPLOADS_DIR,
+    }
+    base_dir = base_dirs.get(src_type)
+    if not base_dir:
+        return None
+    return _safe_subpath(base_dir, file_name)
 
 STUDIO_HTML = """<!DOCTYPE html>
 <html lang="en">
@@ -1318,22 +1345,34 @@ class AvatarStudioHandler(http.server.BaseHTTPRequestHandler):
 
         if path == '/api/save':
             content_length = int(self.headers.get('Content-Length', 0))
+            if content_length <= 0 or content_length > MAX_UPLOAD_BYTES:
+                self.send_response(400)
+                self.send_header('Content-Type', 'application/json')
+                self.end_headers()
+                self.wfile.write(json.dumps({"success": False, "error": "Invalid or oversized payload"}).encode('utf-8'))
+                return
             body = self.rfile.read(content_length).decode('utf-8')
             try:
                 data = json.loads(body)
-                char_id = data.get('id')
-                char_name = data.get('name', char_id)
+                char_id = str(data.get('id') or '').strip()
                 image_data = data.get('image', '')
 
-                if not char_id or not image_data.startswith('data:image'):
+                if char_id not in VALID_CHARACTER_IDS or not image_data.startswith('data:image'):
                     raise ValueError('Invalid character ID or image data')
+
+                char_name = CHARACTER_BY_ID[char_id]['name']
 
                 # Base64 decode
                 header, b64data = image_data.split(',', 1)
-                img_bytes = base64.b64decode(b64data)
+                img_bytes = base64.b64decode(b64data, validate=True)
+                if not img_bytes:
+                    raise ValueError('Empty image payload')
 
-                # Save directly to assets/avatars/{char_id}.png
-                target_path = os.path.join(AVATARS_DIR, f"{char_id}.png")
+                # Save directly to validated assets/avatars/{char_id}.png
+                target_path = _safe_subpath(AVATARS_DIR, f"{char_id}.png")
+                if not target_path:
+                    raise ValueError('Invalid avatar output path')
+                os.makedirs(AVATARS_DIR, exist_ok=True)
                 with open(target_path, 'wb') as f:
                     f.write(img_bytes)
 
@@ -1342,7 +1381,8 @@ class AvatarStudioHandler(http.server.BaseHTTPRequestHandler):
                 if os.path.exists(avatars_js_path):
                     with open(avatars_js_path, 'r', encoding='utf-8') as f:
                         content = f.read()
-                    pattern = rf"id:\s*'{char_id}',\s*name:\s*'[^']+',\s*photo:\s*'assets/avatars/{char_id}\.png(?:\?v=\d+)?'"
+                    safe_char_id = re.escape(char_id)
+                    pattern = rf"id:\s*'{safe_char_id}',\s*name:\s*'[^']+',\s*photo:\s*'assets/avatars/{safe_char_id}\.png(?:\?v=\d+)?'"
                     replacement = f"id: '{char_id}', name: '{char_name}', photo: 'assets/avatars/{char_id}.png?v={int(os.path.getmtime(target_path))}'"
                     content = re.sub(pattern, replacement, content)
                     with open(avatars_js_path, 'w', encoding='utf-8') as f:

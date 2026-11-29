@@ -1,2 +1,4 @@
+# Core CI pipeline dependencies (used by .github/workflows/daily_sync.yml)
+# For local manual tools (scripts/tools/*), install -r requirements-tools.txt
 scrapetube==2.6.0
 requests==2.34.2

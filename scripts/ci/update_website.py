@@ -404,6 +404,8 @@ def upgrade_existing_episodes(db, upgraded_details):
                 ep_data['yt_backups'] = backups
 
             ep_data['yt_main'] = new_vid
+            if new_title:
+                ep_data['title'] = new_title
             ep_data['durationSeconds'] = result['duration_secs']
             if result.get('date_str'):
                 ep_data['releaseDate'] = result['date_str']
@@ -522,7 +524,6 @@ def main():
                 "description": "",
                 "releaseDate": result.get('date_str') or estimate_broadcast_date(next_ep, db),
                 "durationSeconds": result['duration_secs'],
-                "thumbnail": "",
                 "yt_main": vid_id,
                 "yt_backups": backups,
                 "yt_shorts": shorts,
@@ -614,10 +615,10 @@ def main():
     print("=======================================================\n")
 
     try:
-        from scripts.get_total_users import update_total_users_file
+        from get_total_users import update_total_users_file
         update_total_users_file()
-    except Exception:
-        pass
+    except Exception as e:
+        print(f"[WARN] Could not update total users count: {e}")
 
 
 if __name__ == "__main__":

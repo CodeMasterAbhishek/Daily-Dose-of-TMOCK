@@ -1,5 +1,15 @@
-import { fetchNewsData, fetchStorylines } from './api.js';
-import { renderArticles, renderStorylinesGrid, renderHeroContainer, registerMasterArticles, registerMasterStorylines, updateFanDashboard, initializeIpCache, refreshAllRenderedCards, getCompletedWatchedList, syncCurrentUserStats, initNamePromptModal, playEpisodeByParam } from './ui.js?v=49';
+import { fetchNewsData, fetchStorylines } from './api.js?v=50';
+import { refreshAllRenderedCards, renderArticles, renderStorylinesGrid } from './feed.js?v=50';
+import { initHistoryView, renderWatchHistoryView } from './history.js?v=50';
+import { initPlayer, playEpisodeByParam } from './player.js?v=50';
+import { initNamePromptModal, updateFanDashboard } from './profile.js?v=50';
+import {
+    getCompletedWatchedList,
+    initializeIpCache,
+    registerMasterArticles,
+    registerMasterStorylines
+} from './storage.js?v=50';
+import { parseDurationSeconds } from './utils.js?v=50';
 
 // Setup current year in footer
 const yearEl = document.getElementById('year');
@@ -66,12 +76,23 @@ function shuffleArray(arr) {
 const paginationSection = document.getElementById('pagination');
 const searchForm = document.getElementById('search-form');
 const searchInput = document.getElementById('search-input');
+const historyBtn = document.getElementById('history-btn');
 const fanStatsBtn = document.getElementById('fan-stats-btn');
 const profileBtn = document.getElementById('profile-btn');
-const fanModalBackdrop = document.getElementById('fan-modal-backdrop');
 
 // Main Initialization
 async function init() {
+    initPlayer();
+    initHistoryView({
+        onBrowseEpisodes: () => {
+            switchTopView('episodes-view');
+            const filterChips = document.querySelectorAll('.filters .chip');
+            filterChips.forEach(c => c.classList.remove('active'));
+            const allChip = document.querySelector('.chip[data-category="all"]');
+            if (allChip) allChip.classList.add('active');
+            renderPage(false);
+        }
+    });
     const filterChips = document.querySelectorAll('.chip');
     filterChips.forEach(c => c.classList.remove('active'));
     const activeChip = document.querySelector(`.chip[data-category="${currentCategory}"]`);
@@ -114,14 +135,7 @@ async function init() {
 }
 
 function parseDurationText(text) {
-    if (!text) return 0;
-    const parts = text.split(':');
-    if (parts.length === 3) {
-        return parseInt(parts[0], 10) * 3600 + parseInt(parts[1], 10) * 60 + parseInt(parts[2], 10);
-    } else if (parts.length === 2) {
-        return parseInt(parts[0], 10) * 60 + parseInt(parts[1], 10);
-    }
-    return 0;
+    return parseDurationSeconds(text, 0);
 }
 
 function getFilteredAndRankedArticles() {
@@ -269,7 +283,7 @@ window.addEventListener('selectStorylineArc', (e) => {
 
 function switchTopView(targetId, activeNavBtn = null) {
     if (window.closeCleanPlayer) window.closeCleanPlayer({ skipScrollRestore: true });
-    ['episodes-view', 'fan-dashboard-view', 'profile-view'].forEach(id => {
+    ['episodes-view', 'fan-dashboard-view', 'profile-view', 'history-view'].forEach(id => {
         const el = document.getElementById(id);
         if (el) el.style.display = id === targetId ? 'block' : 'none';
     });
@@ -280,7 +294,14 @@ function switchTopView(targetId, activeNavBtn = null) {
     }
 }
 
-// Leaderboard & Dedicated Profile Navigation
+// Watch History, Leaderboard & Dedicated Profile Navigation
+if (historyBtn) {
+    historyBtn.addEventListener('click', () => {
+        switchTopView('history-view', historyBtn);
+        renderWatchHistoryView();
+    });
+}
+
 if (fanStatsBtn) {
     fanStatsBtn.addEventListener('click', () => {
         switchTopView('fan-dashboard-view', fanStatsBtn);
@@ -341,8 +362,10 @@ function ensureEpisodesViewActive() {
     const episodesView = document.getElementById('episodes-view');
     const dashboardView = document.getElementById('fan-dashboard-view');
     const profileView = document.getElementById('profile-view');
+    const historyView = document.getElementById('history-view');
     const leavingSubView = (dashboardView && dashboardView.style.display !== 'none') ||
-        (profileView && profileView.style.display !== 'none');
+        (profileView && profileView.style.display !== 'none') ||
+        (historyView && historyView.style.display !== 'none');
     if (leavingSubView) {
         switchTopView('episodes-view');
         const filterChips = document.querySelectorAll('.chip');
@@ -380,10 +403,17 @@ if (searchInput) {
     });
 
     document.addEventListener('keydown', (e) => {
-        if (e.key === '/' && document.activeElement !== searchInput) {
+        const activeEl = document.activeElement;
+        const isTypingField = activeEl && (
+            activeEl.tagName === 'INPUT' ||
+            activeEl.tagName === 'TEXTAREA' ||
+            activeEl.tagName === 'SELECT' ||
+            activeEl.isContentEditable
+        );
+        if (e.key === '/' && !isTypingField && !e.ctrlKey && !e.metaKey && !e.altKey) {
             e.preventDefault();
             searchInput.focus();
-        } else if (e.key === 'Escape' && document.activeElement === searchInput) {
+        } else if (e.key === 'Escape' && activeEl === searchInput) {
             searchInput.blur();
         }
     });
@@ -450,6 +480,7 @@ filterChips.forEach(chip => {
         switchTopView('episodes-view');
 
         filterChips.forEach(c => c.classList.remove('active'));
+        if (historyBtn) historyBtn.classList.remove('active');
         if (fanStatsBtn) fanStatsBtn.classList.remove('active');
         if (profileBtn) profileBtn.classList.remove('active');
         chip.classList.add('active');

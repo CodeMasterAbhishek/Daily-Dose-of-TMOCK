@@ -1,12 +1,7 @@
 /**
  * API module for fetching TMKOC dataset and transforming into DailyDose article objects.
  */
-
-function extractVideoId(url) {
-    if (!url) return '';
-    const match = url.match(/(?:v=|\/embed\/|\/shorts\/|youtu\.be\/|^)([a-zA-Z0-9_-]{11})(?:[&?]|$)/);
-    return match ? match[1] : '';
-}
+import { EPISODE_FALLBACK_THUMB } from './utils.js?v=50';
 
 function getCategoryForEp(epNum) {
     if (epNum <= 500) return 'Classic';
@@ -43,18 +38,6 @@ function getAirDateForEp(epNum) {
     }
 
     return epDate.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
-}
-
-function extractRealEpNumber(title, csvEpNum) {
-    if (!title) return csvEpNum;
-    const match = title.match(/(?:full\s+)?(?:ep|episode|ep\.|एपिसोड)\s*#?\s*(\d{1,4})/i);
-    if (match) {
-        const parsed = parseInt(match[1], 10);
-        if (parsed > 0 && parsed <= 4999) {
-            return parsed;
-        }
-    }
-    return csvEpNum;
 }
 
 function extractRealDate(title, epNum) {
@@ -138,7 +121,7 @@ export async function fetchNewsData() {
             // Always use YouTube thumbnails (SonyLIV CDN blocks cross-origin browser requests)
             let image = data.yt_main
                 ? `https://img.youtube.com/vi/${data.yt_main}/hqdefault.jpg`
-                : 'https://via.placeholder.com/480x270/18181b/818cf8?text=TMKOC+Episode';
+                : EPISODE_FALLBACK_THUMB;
 
             // Description fallback
             const desc = data.description && data.description.trim() !== '' 

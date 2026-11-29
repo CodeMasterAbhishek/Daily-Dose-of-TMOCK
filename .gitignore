@@ -1,15 +1,18 @@
+# Local temporary, backup, seeding, and archived files (kept on disk, excluded from Git)
+_local/
+
+# Credentials & secrets
 client_secret.json
+
+# Python
 __pycache__/
+*.py[cod]
 .venv/
-*.pyc
-debug.log
+venv/
+
+# Temporary / local artifacts
 *.tmp
 data/*.tmp
-data/dead_mains_to_heal.json
-
-data/episodes_with_compilations_backup.csv
-
-# Confidential metrics (local only)
+debug.log
 total_users.txt
-data/total_users.txt
-
+data/dead_mains_to_heal.json

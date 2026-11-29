@@ -36,13 +36,14 @@ jobs:
       - name: Run Crowdsourced Auto-Healer
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
         run: |
-          python scripts/heal_dead_links.py
+          python scripts/ci/heal_dead_links.py
 
       - name: Run Auto-Sync Script
         run: |
-          python scripts/update_website.py
+          python scripts/ci/update_website.py
 
       - name: Commit and Push Changes
         run: |
