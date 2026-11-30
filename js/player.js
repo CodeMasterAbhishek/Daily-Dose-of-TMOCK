@@ -1,7 +1,7 @@
 /**
  * Watch view player, YouTube IFrame API lifecycle, background geo-probe pool, watch-time tracker, and recommendations.
  */
-import { reportDeadLinkToCloud } from './supabase.js?v=55';
+import { reportDeadLinkToCloud } from './supabase.js?v=57';
 import {
     clearCommentError,
     collapseCommentComposer,
@@ -11,13 +11,14 @@ import {
     updateCommentInsertTimestampLabel,
     updateCommentSubmitButtonState,
     updateComposerIdentity
-} from './comments.js?v=55';
-import { registerFeedHooks, refreshAllSavedButtons, updateCardElementStatus } from './feed.js?v=55';
-import { openSaveToPlaylistModal } from './playlists-ui.js?v=55';
-import { registerProfileWatchChecker, selectAndPersistAvatar, syncCurrentUserStats, updateFanDashboard } from './profile.js?v=55';
-import { initReactions, loadEpisodeReactions } from './reactions.js?v=55';
-import { initShare, resetShareModalState, updateShareTimestampLabel } from './share.js?v=55';
+} from './comments.js?v=57';
+import { registerFeedHooks, refreshAllSavedButtons, updateCardElementStatus } from './feed.js?v=57';
+import { openSaveToPlaylistModal } from './playlists-ui.js?v=57';
+import { registerProfileWatchChecker, selectAndPersistAvatar, syncCurrentUserStats, updateFanDashboard } from './profile.js?v=57';
+import { initReactions, loadEpisodeReactions } from './reactions.js?v=57';
+import { initShare, resetShareModalState, updateShareTimestampLabel } from './share.js?v=57';
 import {
+    CLIP_DURATION_THRESHOLD_SECS,
     getArticleByEpNumber,
     getArticleById,
     getCheckerCache,
@@ -47,14 +48,14 @@ import {
     STORAGE_LAST_OPENED,
     STORAGE_TIMESTAMPS,
     toggleSaveEpisode
-} from './storage.js?v=55';
+} from './storage.js?v=57';
 import {
     attachImageFallbackHandler,
     escapeHTML,
     formatTimestampShort,
     parseDurationSeconds,
     showCustomToast
-} from './utils.js?v=55';
+} from './utils.js?v=57';
 
 const DEFAULT_PAGE_TITLE = document.title || 'Daily Dose of TMKOC | Taarak Mehta Ka Ooltah Chashmah';
 const PROBE_POOL_SIZE = 3;
@@ -888,7 +889,7 @@ function isShortPlayback(candidate, article, durationSecs = 0) {
     if (candidate && candidate.tier === 'short') return true;
     if (getSegmentBounds(article)) return false;
     const effectiveDur = durationSecs > 0 ? durationSecs : parseDurationSeconds(article?.durationText, 1260);
-    return effectiveDur > 0 && effectiveDur < 300;
+    return effectiveDur > 0 && effectiveDur < CLIP_DURATION_THRESHOLD_SECS;
 }
 
 function findAdjacentEpisode(epNum, dir) {
@@ -1019,7 +1020,8 @@ function syncWatchMetadataForCandidate(article, candidate, durationSecs = 0) {
     if (!article || !currentModalArticle || currentModalArticle.id !== article.id) return;
     const badgeEl = document.getElementById('clean-badge');
     const descMetaEl = document.getElementById('watch-description-meta');
-    const isShort = Boolean(candidate && candidate.tier === 'short');
+    const isFallbackShortTier = Boolean(candidate && candidate.tier === 'short');
+    const isShort = isShortPlayback(candidate, article, durationSecs);
     const info = getEffectiveDurationInfo(article);
     const durStr = durationSecs > 0 ? formatTimestampShort(durationSecs) : info.timeText;
 
@@ -1030,7 +1032,7 @@ function syncWatchMetadataForCandidate(article, candidate, durationSecs = 0) {
         const durPart = isShort ? `${durStr} Clip` : (durStr || '21:45');
         descMetaEl.textContent = `Episode ${article.epNumber}  •  ${article.category}  •  ${durPart}${article.airDate ? `  •  Aired ${article.airDate}` : ''}`;
     }
-    if (isShort) {
+    if (isFallbackShortTier) {
         setModalWarningBanner(getWarningBannerForTier('short', article));
     }
 }

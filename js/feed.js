@@ -1,8 +1,9 @@
 /**
  * Episodes and Storylines grid rendering and card availability badge updates.
  */
-import { attachImageFallbackHandler, EPISODE_FALLBACK_THUMB, escapeHTML, parseDurationSeconds } from './utils.js?v=55';
+import { attachImageFallbackHandler, EPISODE_FALLBACK_THUMB, escapeHTML, parseDurationSeconds } from './utils.js?v=57';
 import {
+    CLIP_DURATION_THRESHOLD_SECS,
     getArticleByEpNumber,
     getArticleById,
     getCheckerCache,
@@ -12,7 +13,7 @@ import {
     getTimestamps,
     isEpisodeSaved,
     toggleSaveEpisode
-} from './storage.js?v=55';
+} from './storage.js?v=57';
 
 let feedHooks = {
     onCardObserve: null,
@@ -24,8 +25,6 @@ let feedHooks = {
 export function registerFeedHooks(hooks) {
     feedHooks = { ...feedHooks, ...hooks };
 }
-
-const ULTRA_SHORT_THRESHOLD_SECS = 300;
 
 export function getDurationBadgeHTML(article, cache = getCheckerCache()) {
     const info = getEffectiveDurationInfo(article, cache);
@@ -83,7 +82,7 @@ function createCardHTML(article, context = null) {
     const cache = context ? context.cache : getCheckerCache();
     const durInfo = getEffectiveDurationInfo(article, cache);
     const epSecs = durInfo.secs || parseDurationSeconds(article.durationText, 1260);
-    const isCurrentEpShort = epSecs > 0 && epSecs < ULTRA_SHORT_THRESHOLD_SECS;
+    const isCurrentEpShort = Boolean(durInfo.isClip || (epSecs > 0 && epSecs < CLIP_DURATION_THRESHOLD_SECS));
 
     let readClass = '';
     const completedSet = context ? context.completedSet : new Set(getCompletedWatchedList());

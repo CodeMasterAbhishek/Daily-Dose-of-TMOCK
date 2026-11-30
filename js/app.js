@@ -1,9 +1,9 @@
-import { fetchNewsData, fetchStorylines } from './api.js?v=55';
-import { refreshAllRenderedCards, renderArticles, renderStorylinesGrid } from './feed.js?v=55';
-import { initHistoryView, renderWatchHistoryView } from './history.js?v=55';
-import { initPlayer, playEpisodeByParam } from './player.js?v=55';
-import { initNamePromptModal, registerProfileHooks, updateFanDashboard } from './profile.js?v=55';
-import { openStorylineShare } from './share.js?v=55';
+import { fetchNewsData, fetchStorylines } from './api.js?v=57';
+import { refreshAllRenderedCards, renderArticles, renderStorylinesGrid } from './feed.js?v=57';
+import { initHistoryView, renderWatchHistoryView } from './history.js?v=57';
+import { initPlayer, playEpisodeByParam } from './player.js?v=57';
+import { initNamePromptModal, registerProfileHooks, updateFanDashboard } from './profile.js?v=57';
+import { openStorylineShare } from './share.js?v=57';
 import {
     getArticleByEpNumber,
     getCompletedWatchedList,
@@ -15,7 +15,7 @@ import {
     registerMasterStorylines,
     removeWatchHistoryItem,
     toggleSaveEpisode
-} from './storage.js?v=55';
+} from './storage.js?v=57';
 import {
     attachImageFallbackHandler,
     EPISODE_FALLBACK_THUMB,
@@ -24,7 +24,7 @@ import {
     getRelativeTime,
     parseDurationSeconds,
     showCustomToast
-} from './utils.js?v=55';
+} from './utils.js?v=57';
 
 // Setup current year in footer
 const yearEl = document.getElementById('year');
@@ -481,7 +481,8 @@ function renderContinueWatchingStrip() {
                     : 0;
                 const resumeText = formatTimestampShort(entry.durationSecs);
                 const totalText = durationInfo?.timeText || art.durationText || '';
-                const durationPill = totalText ? `${resumeText} / ${totalText}` : resumeText;
+                const totalLabel = totalText && durationInfo?.isClip ? `${totalText} (CLIP)` : totalText;
+                const durationPill = totalLabel ? `${resumeText} / ${totalLabel}` : resumeText;
                 const epHref = `?ep=${encodeURIComponent(art.epNumber)}`;
                 const safeId = escapeHTML(art.id);
                 const watchedAgo = entry.watchedAt ? getRelativeTime(entry.watchedAt) : '';

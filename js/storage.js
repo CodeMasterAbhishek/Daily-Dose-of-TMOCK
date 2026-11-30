@@ -1,8 +1,8 @@
 /**
  * Client-side persistence, watch progress tracking, geo/availability cache, and master catalog state.
  */
-import { fetchKnownDeadLinks } from './supabase.js?v=55';
-import { formatTimestampShort, parseDurationSeconds } from './utils.js?v=55';
+import { fetchKnownDeadLinks } from './supabase.js?v=57';
+import { formatTimestampShort, parseDurationSeconds } from './utils.js?v=57';
 
 export const STORAGE_COUNTRY = 'tmkoc_user_country';
 
@@ -990,13 +990,18 @@ export function getArticleAvailabilityState(article, cache = getCheckerCache(), 
     };
 }
 
+// Official TMKOC clips run ~9-12 min (< 15 min), while full episodes are 15-23+ min (>= 900s).
+export const CLIP_DURATION_THRESHOLD_SECS = 900;
+
 export function getEffectiveDurationInfo(article, cache = getCheckerCache(), countryCode = getUserCountryCode()) {
     const durText = (article && article.durationText) || '21:45';
     const fullSecs = parseDurationSeconds(durText, 1260);
     const avail = getArticleAvailabilityState(article, cache, countryCode);
 
     if (avail.isFallbackShort) {
-        const clipSecs = avail.shortDurationSeconds > 0 ? avail.shortDurationSeconds : (fullSecs < 300 ? fullSecs : 0);
+        const clipSecs = avail.shortDurationSeconds > 0
+            ? avail.shortDurationSeconds
+            : (fullSecs > 0 && fullSecs < CLIP_DURATION_THRESHOLD_SECS ? fullSecs : 0);
         return {
             timeText: clipSecs > 0 ? formatTimestampShort(clipSecs) : '~10:00',
             secs: clipSecs > 0 ? clipSecs : 600,
@@ -1006,7 +1011,7 @@ export function getEffectiveDurationInfo(article, cache = getCheckerCache(), cou
         };
     }
 
-    const isShortFull = fullSecs > 0 && fullSecs < 300;
+    const isShortFull = fullSecs > 0 && fullSecs < CLIP_DURATION_THRESHOLD_SECS;
     return {
         timeText: durText,
         secs: fullSecs,
