@@ -24,7 +24,14 @@
     <link rel="preconnect" href="https://s.ytimg.com">
     <link rel="preconnect" href="https://i.ytimg.com">
     <script async src="https://www.youtube.com/iframe_api"></script>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800;900&display=swap" rel="stylesheet">
+    <link id="google-fonts-css" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800;900&display=swap" rel="stylesheet" media="print">
+    <script>
+        (function() {
+            var gf = document.getElementById('google-fonts-css');
+            if (gf) gf.addEventListener('load', function() { gf.media = 'all'; });
+        })();
+    </script>
+    <noscript><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800;900&display=swap" rel="stylesheet"></noscript>
     
     <!-- CSS -->
     <link rel="stylesheet" href="css/variables.css?v=1.0.3">
@@ -247,7 +254,7 @@
                         <div id="clean-iframe-container"></div>
                     </div>
                     <div id="yt-player-loader" class="yt-player-loader" aria-live="polite" aria-hidden="true">
-                        <img id="yt-loader-thumb" class="yt-player-loader__thumb" src="" alt="" referrerpolicy="no-referrer">
+                        <img id="yt-loader-thumb" class="yt-player-loader__thumb" alt="" referrerpolicy="no-referrer">
                         <div class="yt-player-loader__scrim"></div>
                         <div class="yt-player-loader__center">
                             <svg class="yt-buffer-spinner" viewBox="0 0 64 64" aria-hidden="true">
@@ -963,6 +970,6 @@
     </div>
 
     <!-- Scripts -->
-    <script type="module" src="js/app.js?v=65"></script>
+    <script type="module" src="js/app.js?v=66"></script>
 </body>
 </html>

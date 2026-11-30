@@ -632,7 +632,7 @@ export function scoreStorylineSearch(arc, parsedQuery) {
 /**
  * Incrementally pre-warm search indexes for episodes and storylines without blocking the UI thread.
  */
-export function warmSearchIndexes(articles, storylines, chunkSize = 500) {
+export function warmSearchIndexes(articles, storylines, chunkSize = 150) {
     const epList = Array.isArray(articles) ? articles : [];
     const arcList = Array.isArray(storylines) ? storylines : [];
     let epCursor = 0;
@@ -655,7 +655,7 @@ export function warmSearchIndexes(articles, storylines, chunkSize = 500) {
 
         if (epCursor < epList.length || arcCursor < arcList.length) {
             if (typeof setTimeout === 'function') {
-                setTimeout(runChunk, 0);
+                setTimeout(runChunk, 16);
             }
         }
     }

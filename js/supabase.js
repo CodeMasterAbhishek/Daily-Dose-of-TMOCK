@@ -3,7 +3,7 @@
  * 100% Serverless, $0/month, powered by Supabase REST API.
  * Uses native fetch for zero latency and zero CDN dependency.
  */
-import { getSelectedAvatarId, normalizeAvatarId } from './avatars.js?v=65';
+import { getSelectedAvatarId, normalizeAvatarId } from './avatars.js?v=66';
 
 export const SUPABASE_CONFIG = {
     url: 'https://rxubsmawvuigofveqyza.supabase.co',
@@ -352,21 +352,27 @@ export async function reportDeadLinkToCloud(epNumber, videoId) {
  */
 export async function fetchKnownDeadLinks() {
     if (!isSupabaseConfigured()) return [];
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), 2500) : null;
     try {
         const baseUrl = getCleanBaseUrl();
-        const response = await fetch(`${baseUrl}/rest/v1/dead_links?select=video_id`, {
+        const fetchOpts = {
             method: 'GET',
             headers: {
                 'apikey': SUPABASE_CONFIG.anonKey,
                 'Authorization': `Bearer ${SUPABASE_CONFIG.anonKey}`,
                 'Accept': 'application/json'
             }
-        });
+        };
+        if (controller) fetchOpts.signal = controller.signal;
+        const response = await fetch(`${baseUrl}/rest/v1/dead_links?select=video_id`, fetchOpts);
         if (!response.ok) return [];
         const rows = await response.json();
         return [...new Set((rows || []).map(r => r.video_id).filter(Boolean))];
     } catch (e) {
         return [];
+    } finally {
+        if (timer) clearTimeout(timer);
     }
 }
 

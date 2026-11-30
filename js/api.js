@@ -1,7 +1,7 @@
 /**
  * API module for fetching TMKOC dataset and transforming into DailyDose article objects.
  */
-import { EPISODE_FALLBACK_THUMB } from './utils.js?v=65';
+import { EPISODE_FALLBACK_THUMB } from './utils.js?v=66';
 
 function getCategoryForEp(epNum) {
     if (epNum <= 500) return 'Classic';
@@ -53,16 +53,43 @@ function extractRealDate(title, epNum) {
     return getAirDateForEp(epNum);
 }
 
+let lastEpisodesFetchFailed = false;
+
+export function didLastEpisodesFetchFail() {
+    return lastEpisodesFetchFailed;
+}
+
+async function fetchJsonWithTimeoutRetry(url, { timeoutMs = 15000, retries = 2 } = {}) {
+    let lastErr = null;
+    for (let attempt = 0; attempt <= retries; attempt++) {
+        const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+        try {
+            const response = await fetch(url, controller ? { signal: controller.signal } : undefined);
+            if (!response.ok) {
+                throw new Error(`HTTP error! status: ${response.status}`);
+            }
+            return await response.json();
+        } catch (err) {
+            lastErr = err;
+            if (attempt < retries) {
+                await new Promise((resolve) => setTimeout(resolve, 450 * (attempt + 1)));
+            }
+        } finally {
+            if (timer) clearTimeout(timer);
+        }
+    }
+    throw lastErr || new Error(`Failed to fetch ${url}`);
+}
+
 export async function fetchNewsData() {
+    lastEpisodesFetchFailed = false;
     try {
         const cacheBuster = Math.floor(Date.now() / 600000); // 10 minutes cache
-        
-        const response = await fetch(`data/episodes.json?t=${cacheBuster}`);
-        if (!response.ok) {
-            throw new Error(`HTTP error! status: ${response.status}`);
-        }
-        
-        const db = await response.json();
+        const db = await fetchJsonWithTimeoutRetry(`data/episodes.json?t=${cacheBuster}`, {
+            timeoutMs: 16000,
+            retries: 2
+        });
         const articles = [];
 
         // Helper to format seconds to MM:SS
@@ -154,6 +181,7 @@ export async function fetchNewsData() {
         return articles.sort((a, b) => b.epNumber - a.epNumber);
 
     } catch (error) {
+        lastEpisodesFetchFailed = true;
         console.error("Could not fetch TMKOC JSON dataset:", error);
         return [];
     }
@@ -161,12 +189,13 @@ export async function fetchNewsData() {
 
 export async function fetchStorylines() {
     try {
-        const cacheBuster = Date.now(); // Force bypass CDN cache
-        const response = await fetch(`data/storylines.json?t=${cacheBuster}`);
-        if (!response.ok) return [];
-        const data = await response.json();
+        const cacheBuster = Math.floor(Date.now() / 600000); // Reuse 10-minute CDN/browser cache
+        const data = await fetchJsonWithTimeoutRetry(`data/storylines.json?t=${cacheBuster}`, {
+            timeoutMs: 12000,
+            retries: 2
+        });
         // Sort in decreasing order (newest storylines first)
-        return data.sort((a, b) => b.startEp - a.startEp);
+        return Array.isArray(data) ? data.sort((a, b) => b.startEp - a.startEp) : [];
     } catch (e) {
         console.error("Could not fetch storylines dataset:", e);
         return [];

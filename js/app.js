@@ -1,16 +1,16 @@
-import { fetchNewsData, fetchStorylines } from './api.js?v=65';
-import { refreshAllRenderedCards, renderArticles, renderStorylinesGrid } from './feed.js?v=65';
-import { initHistoryView, renderWatchHistoryView } from './history.js?v=65';
-import { initPlayer, playEpisodeByParam } from './player.js?v=65';
-import { initNamePromptModal, registerProfileHooks, updateFanDashboard } from './profile.js?v=65';
+import { didLastEpisodesFetchFail, fetchNewsData, fetchStorylines } from './api.js?v=66';
+import { refreshAllRenderedCards, renderArticles, renderStorylinesGrid } from './feed.js?v=66';
+import { initHistoryView, renderWatchHistoryView } from './history.js?v=66';
+import { initPlayer, playEpisodeByParam } from './player.js?v=66';
+import { initNamePromptModal, registerProfileHooks, updateFanDashboard } from './profile.js?v=66';
 import {
     attachStorylineSearchContext,
     parseSearchQuery,
     scoreEpisodeSearch,
     scoreStorylineSearch,
     warmSearchIndexes
-} from './search.js?v=65';
-import { openStorylineShare } from './share.js?v=65';
+} from './search.js?v=66';
+import { openStorylineShare } from './share.js?v=66';
 import {
     getArticleByEpNumber,
     getCompletedWatchedList,
@@ -21,7 +21,7 @@ import {
     registerMasterArticles,
     registerMasterStorylines,
     toggleSaveEpisode
-} from './storage.js?v=65';
+} from './storage.js?v=66';
 import {
     attachImageFallbackHandler,
     EPISODE_FALLBACK_THUMB,
@@ -30,7 +30,7 @@ import {
     getRelativeTime,
     parseDurationSeconds,
     showCustomToast
-} from './utils.js?v=65';
+} from './utils.js?v=66';
 
 // Setup current year in footer
 const yearEl = document.getElementById('year');
@@ -128,64 +128,112 @@ async function init() {
     if (activeChip) activeChip.classList.add('active');
 
     try {
-        const ipCachePromise = initializeIpCache();
-        const [newsData, storylinesData] = await Promise.all([
-            fetchNewsData(),
-            fetchStorylines()
-        ]);
-        allArticles = newsData;
-        allStorylines = storylinesData;
-        stateVersion++;
-        
-        registerMasterArticles(allArticles);
-        registerMasterStorylines(allStorylines);
-        attachStorylineSearchContext(allArticles, allStorylines);
-
-        // Give geo-country detection a brief head start before first paint / deep-link playback
-        // so VPN users immediately see and play the best full-length episode for their region.
-        await Promise.race([
-            ipCachePromise,
-            new Promise((resolve) => setTimeout(resolve, 1000))
-        ]).catch(() => {});
-
-        renderPage();
-        warmSearchIndexes(allArticles, allStorylines);
-        ipCachePromise.then(() => {
-            refreshAllRenderedCards();
-            renderContinueWatchingStrip();
-        }).catch(() => {});
-
-        // Initialize sidebar fan stats and sync profile to the Global Leaderboard
-        updateFanDashboard();
-        initStorylinePlaylistControls();
-
-        // Handle deep link (?ep=2442&t=120) or storyline arc (?arc=... or #storyline-...) if present in URL
-        const urlParams = new URLSearchParams(window.location.search);
-        const deepArc = urlParams.get('arc') || (window.location.hash.startsWith('#storyline-') ? decodeURIComponent(window.location.hash.replace('#storyline-', '')) : null);
-        if (deepArc && allStorylines) {
-            const foundArc = allStorylines.find((a) => a.id === deepArc);
-            if (foundArc) {
-                activeStorylineArc = foundArc;
-                currentCategory = 'storylines';
-                sessionStorage.setItem('currentCategory', 'storylines');
-                document.querySelectorAll('.filters .chip').forEach((c) => {
-                    c.classList.toggle('active', c.getAttribute('data-category') === 'storylines');
-                });
-                renderPage(false);
-            }
-        }
-
-        const deepEp = urlParams.get('ep');
-        const deepTs = parseInt(urlParams.get('t') || '0', 10) || 0;
-        const openedFromDeepLink = deepEp ? playEpisodeByParam(deepEp, deepTs) : false;
-
-        // Prompt for username if user has not yet chosen a custom name (skip if deep-link video opened)
-        if (!openedFromDeepLink) {
-            initNamePromptModal();
-        }
+        await loadCatalogData();
     } catch (error) {
         console.error("Initialization failed:", error);
-        document.getElementById('news-container').innerHTML = '<p style="color:red">Failed to load dataset. Please try again later.</p>';
+        renderCatalogLoadError();
+    }
+}
+
+function renderCatalogLoadError() {
+    const container = document.getElementById('news-container');
+    if (!container) return;
+    container.innerHTML = `
+        <div style="grid-column: 1/-1; text-align: center; padding: 3.5rem 1.25rem; display: flex; flex-direction: column; align-items: center; gap: 12px;">
+            <p style="font-size: 1rem; font-weight: 700; color: var(--text-primary); margin: 0;">Could not load episodes right now</p>
+            <p style="font-size: 0.9rem; color: var(--text-secondary); margin: 0; max-width: 420px;">Your connection or VPN timed out while fetching the episode catalog. Check your network and try again.</p>
+            <button type="button" id="catalog-retry-btn" style="margin-top: 4px; padding: 9px 18px; border-radius: 999px; border: none; background: var(--text-primary); color: var(--bg-primary); font-weight: 700; font-size: 0.88rem; cursor: pointer;">Retry Loading</button>
+        </div>
+    `;
+    document.getElementById('catalog-retry-btn')?.addEventListener('click', () => {
+        if (typeof window.renderSkeletons === 'function') {
+            container.innerHTML = '';
+            window.renderSkeletons();
+        }
+        loadCatalogData().catch(() => renderCatalogLoadError());
+    });
+}
+
+async function loadCatalogData() {
+    const urlParams = new URLSearchParams(window.location.search);
+    const deepArc = urlParams.get('arc') || (window.location.hash.startsWith('#storyline-') ? decodeURIComponent(window.location.hash.replace('#storyline-', '')) : null);
+    const deepEp = urlParams.get('ep');
+    const deepTs = parseInt(urlParams.get('t') || '0', 10) || 0;
+
+    const ipCachePromise = initializeIpCache();
+    const episodesPromise = fetchNewsData();
+    const storylinesPromise = fetchStorylines();
+
+    const newsData = await episodesPromise;
+    if ((!newsData || newsData.length === 0) && didLastEpisodesFetchFail()) {
+        renderCatalogLoadError();
+        return;
+    }
+
+    allArticles = newsData;
+    stateVersion++;
+    registerMasterArticles(allArticles);
+
+    const needsStorylinesNow = currentCategory === 'storylines' || Boolean(deepArc);
+    const waitList = [
+        Promise.race([
+            ipCachePromise,
+            new Promise((resolve) => setTimeout(resolve, 900))
+        ]).catch(() => {})
+    ];
+    if (needsStorylinesNow) {
+        const storylinesData = await storylinesPromise;
+        allStorylines = storylinesData;
+        stateVersion++;
+        registerMasterStorylines(allStorylines);
+        attachStorylineSearchContext(allArticles, allStorylines);
+    }
+    await Promise.all(waitList);
+
+    renderPage();
+
+    ipCachePromise.then(() => {
+        refreshAllRenderedCards();
+        renderContinueWatchingStrip();
+    }).catch(() => {});
+
+    updateFanDashboard();
+    initStorylinePlaylistControls();
+
+    if (deepArc && allStorylines) {
+        const foundArc = allStorylines.find((a) => a.id === deepArc);
+        if (foundArc) {
+            activeStorylineArc = foundArc;
+            currentCategory = 'storylines';
+            sessionStorage.setItem('currentCategory', 'storylines');
+            document.querySelectorAll('.filters .chip').forEach((c) => {
+                c.classList.toggle('active', c.getAttribute('data-category') === 'storylines');
+            });
+            renderPage(false);
+        }
+    }
+
+    const openedFromDeepLink = deepEp ? playEpisodeByParam(deepEp, deepTs) : false;
+
+    if (!openedFromDeepLink) {
+        initNamePromptModal();
+    }
+
+    if (!needsStorylinesNow) {
+        storylinesPromise.then((storylinesData) => {
+            allStorylines = Array.isArray(storylinesData) ? storylinesData : [];
+            registerMasterStorylines(allStorylines);
+            attachStorylineSearchContext(allArticles, allStorylines);
+            stateVersion++;
+            if (currentCategory === 'storylines' || searchQuery) {
+                renderPage(false);
+            }
+            warmSearchIndexes(allArticles, allStorylines);
+        }).catch(() => {
+            warmSearchIndexes(allArticles, allStorylines);
+        });
+    } else {
+        warmSearchIndexes(allArticles, allStorylines);
     }
 }
 
