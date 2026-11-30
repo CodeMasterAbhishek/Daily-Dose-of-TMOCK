@@ -21,6 +21,7 @@ import {
     EPISODE_FALLBACK_THUMB,
     escapeHTML,
     formatTimestampShort,
+    getRelativeTime,
     parseDurationSeconds,
     showCustomToast
 } from './utils.js?v=55';
@@ -120,6 +121,7 @@ async function init() {
     try {
         const ipCachePromise = initializeIpCache().then(() => {
             refreshAllRenderedCards();
+            renderContinueWatchingStrip();
         });
         const [newsData, storylinesData] = await Promise.all([
             fetchNewsData(),
@@ -453,31 +455,66 @@ function renderContinueWatchingStrip() {
         return;
     }
 
+    const isSingle = items.length === 1;
+    const trackModifier = isSingle
+        ? 'continue-strip__track--single'
+        : items.length === 2
+            ? 'continue-strip__track--pair'
+            : 'continue-strip__track--multi';
+
     strip.style.display = 'block';
     strip.innerHTML = `
         <div class="continue-strip__head">
-            <h2 class="continue-strip__title">Continue Watching</h2>
-            <span class="continue-strip__sub">Pick up right where you left off</span>
+            <div class="continue-strip__head-group">
+                <h2 class="continue-strip__title">Continue Watching</h2>
+                <span class="continue-strip__sub">Pick up right where you left off</span>
+            </div>
         </div>
-        <div class="continue-strip__track">
+        <div class="continue-strip__track ${trackModifier}">
             ${items.map((entry) => {
                 const art = entry.article;
                 const thumb = art.image || EPISODE_FALLBACK_THUMB;
-                const timeBadge = `Resume ${formatTimestampShort(entry.durationSecs)}`;
                 const durationInfo = getEffectiveDurationInfo(art);
-                const subText = durationInfo?.durationText ? `${timeBadge} • ${durationInfo.durationText}` : timeBadge;
+                const totalSecs = (durationInfo && durationInfo.secs) || parseDurationSeconds(art.durationText, 1260);
+                const progressPct = totalSecs > 0
+                    ? Math.min(98, Math.max(2, Math.round((entry.durationSecs / totalSecs) * 100)))
+                    : 0;
+                const resumeText = formatTimestampShort(entry.durationSecs);
+                const totalText = durationInfo?.timeText || art.durationText || '';
+                const durationPill = totalText ? `${resumeText} / ${totalText}` : resumeText;
+                const epHref = `?ep=${encodeURIComponent(art.epNumber)}`;
+                const safeId = escapeHTML(art.id);
+                const watchedAgo = entry.watchedAt ? getRelativeTime(entry.watchedAt) : '';
                 return `
-                    <article class="continue-card" data-continue-play="${escapeHTML(art.id)}">
-                        <a href="#ep-${art.epNumber}" class="continue-card__thumb-wrap" data-continue-play="${escapeHTML(art.id)}">
+                    <article class="continue-card${isSingle ? ' continue-card--single' : ''}" data-continue-play="${safeId}">
+                        <a href="${epHref}" class="continue-card__thumb-wrap" data-continue-play="${safeId}">
                             <img src="${escapeHTML(thumb)}" alt="${escapeHTML(art.title || `Episode ${art.epNumber}`)}" loading="lazy" class="continue-card__thumb">
-                            <span class="continue-card__resume-pill">${escapeHTML(subText)}</span>
+                            <span class="continue-card__play-overlay" aria-hidden="true">
+                                <span class="continue-card__play-circle">
+                                    <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+                                </span>
+                            </span>
+                            <span class="continue-card__resume-pill">${escapeHTML(durationPill)}</span>
+                            ${progressPct > 0 ? `<div class="card-progress-container"><div class="card-progress-bar" style="width: ${progressPct}%;"></div></div>` : ''}
                         </a>
                         <div class="continue-card__body">
                             <div class="continue-card__top">
-                                <span class="continue-card__ep">EP ${art.epNumber}</span>
-                                <button type="button" class="continue-card__remove" data-continue-remove="${escapeHTML(art.id)}" title="Dismiss from Continue Watching" aria-label="Remove Episode ${art.epNumber} from Continue Watching">✕</button>
+                                <div class="continue-card__meta-row">
+                                    <span class="continue-card__ep">EP ${art.epNumber}</span>
+                                    ${art.airDate ? `<span class="continue-card__dot" aria-hidden="true">•</span><span class="continue-card__date">${escapeHTML(art.airDate)}</span>` : ''}
+                                    ${isSingle && watchedAgo ? `<span class="continue-card__dot" aria-hidden="true">•</span><span class="continue-card__ago">${escapeHTML(watchedAgo)}</span>` : ''}
+                                </div>
+                                <button type="button" class="continue-card__remove" data-continue-remove="${safeId}" title="Dismiss from Continue Watching" aria-label="Remove Episode ${art.epNumber} from Continue Watching">✕</button>
                             </div>
-                            <a href="#ep-${art.epNumber}" class="continue-card__title" data-continue-play="${escapeHTML(art.id)}">${escapeHTML(art.title || `Episode ${art.epNumber}`)}</a>
+                            <a href="${epHref}" class="continue-card__title" data-continue-play="${safeId}">${escapeHTML(art.title || `Episode ${art.epNumber}`)}</a>
+                            ${isSingle && art.description ? `<p class="continue-card__desc">${escapeHTML(art.description)}</p>` : ''}
+                            <div class="continue-card__footer">
+                                <span class="continue-card__progress-text">${progressPct}% watched</span>
+                                <button type="button" class="continue-card__resume-btn" data-continue-play="${safeId}">
+                                    <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
+                                    Resume ${escapeHTML(resumeText)}
+                                </button>
+                            </div>
                         </div>
                     </article>
                 `;
