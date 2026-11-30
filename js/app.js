@@ -1,9 +1,16 @@
-import { fetchNewsData, fetchStorylines } from './api.js?v=63';
-import { refreshAllRenderedCards, renderArticles, renderStorylinesGrid } from './feed.js?v=63';
-import { initHistoryView, renderWatchHistoryView } from './history.js?v=63';
-import { initPlayer, playEpisodeByParam } from './player.js?v=63';
-import { initNamePromptModal, registerProfileHooks, updateFanDashboard } from './profile.js?v=63';
-import { openStorylineShare } from './share.js?v=63';
+import { fetchNewsData, fetchStorylines } from './api.js?v=64';
+import { refreshAllRenderedCards, renderArticles, renderStorylinesGrid } from './feed.js?v=64';
+import { initHistoryView, renderWatchHistoryView } from './history.js?v=64';
+import { initPlayer, playEpisodeByParam } from './player.js?v=64';
+import { initNamePromptModal, registerProfileHooks, updateFanDashboard } from './profile.js?v=64';
+import {
+    attachStorylineSearchContext,
+    parseSearchQuery,
+    scoreEpisodeSearch,
+    scoreStorylineSearch,
+    warmSearchIndexes
+} from './search.js?v=64';
+import { openStorylineShare } from './share.js?v=64';
 import {
     getArticleByEpNumber,
     getCompletedWatchedList,
@@ -14,7 +21,7 @@ import {
     registerMasterArticles,
     registerMasterStorylines,
     toggleSaveEpisode
-} from './storage.js?v=63';
+} from './storage.js?v=64';
 import {
     attachImageFallbackHandler,
     EPISODE_FALLBACK_THUMB,
@@ -23,7 +30,7 @@ import {
     getRelativeTime,
     parseDurationSeconds,
     showCustomToast
-} from './utils.js?v=63';
+} from './utils.js?v=64';
 
 // Setup current year in footer
 const yearEl = document.getElementById('year');
@@ -132,6 +139,7 @@ async function init() {
         
         registerMasterArticles(allArticles);
         registerMasterStorylines(allStorylines);
+        attachStorylineSearchContext(allArticles, allStorylines);
 
         // Give geo-country detection a brief head start before first paint / deep-link playback
         // so VPN users immediately see and play the best full-length episode for their region.
@@ -141,6 +149,7 @@ async function init() {
         ]).catch(() => {});
 
         renderPage();
+        warmSearchIndexes(allArticles, allStorylines);
         ipCachePromise.then(() => {
             refreshAllRenderedCards();
             renderContinueWatchingStrip();
@@ -189,6 +198,9 @@ function getFilteredAndRankedArticles() {
         return cachedFilteredArticles;
     }
 
+    const parsedSearch = searchQuery ? parseSearchQuery(searchQuery) : null;
+    const searchScores = parsedSearch ? new Map() : null;
+
     const filtered = allArticles.filter(article => {
         if (activeStorylineArc) {
             if (article.epNumber < activeStorylineArc.startEp || article.epNumber > activeStorylineArc.endEp) {
@@ -205,19 +217,19 @@ function getFilteredAndRankedArticles() {
             categoryMatch = article.category.toLowerCase() === currentCategory.toLowerCase();
         }
 
-        let searchMatch = true;
-        if (searchQuery) {
-            const epStr = article.epNumber.toString();
-            const titleStr = article.title ? article.title.toLowerCase() : '';
-            const descStr = article.description ? article.description.toLowerCase() : '';
-            searchMatch = epStr === searchQuery || 
-                          epStr.startsWith(searchQuery) || 
-                          epStr.includes(searchQuery) || 
-                          titleStr.includes(searchQuery) ||
-                          descStr.includes(searchQuery);
+        if (!categoryMatch) {
+            return false;
         }
 
-        return categoryMatch && searchMatch;
+        if (parsedSearch) {
+            const score = scoreEpisodeSearch(article, parsedSearch);
+            if (score <= 0) {
+                return false;
+            }
+            searchScores.set(article, score);
+        }
+
+        return true;
     });
 
     let result;
@@ -228,15 +240,12 @@ function getFilteredAndRankedArticles() {
     } else {
         const completedSet = currentSort === 'unwatched' ? new Set(getCompletedWatchedList()) : null;
         result = filtered.sort((a, b) => {
-            if (searchQuery) {
-                const epA = a.epNumber.toString();
-                const epB = b.epNumber.toString();
-
-                if (epA === searchQuery && epB !== searchQuery) return -1;
-                if (epB === searchQuery && epA !== searchQuery) return 1;
-
-                if (epA.startsWith(searchQuery) && !epB.startsWith(searchQuery)) return -1;
-                if (epB.startsWith(searchQuery) && !epA.startsWith(searchQuery)) return 1;
+            if (searchScores) {
+                const scoreA = searchScores.get(a) || 0;
+                const scoreB = searchScores.get(b) || 0;
+                if (scoreA !== scoreB) {
+                    return scoreB - scoreA;
+                }
             }
 
             if (currentSort === 'oldest') {
@@ -706,13 +715,32 @@ function renderPage(append = false) {
     }
 
     if (currentCategory === 'storylines') {
-        let sortedStorylines = [...allStorylines];
+        const parsedSearch = searchQuery ? parseSearchQuery(searchQuery) : null;
+        const arcScores = parsedSearch ? new Map() : null;
+        let sortedStorylines = parsedSearch
+            ? allStorylines.filter((arc) => {
+                const score = scoreStorylineSearch(arc, parsedSearch);
+                if (score > 0) {
+                    arcScores.set(arc, score);
+                    return true;
+                }
+                return false;
+            })
+            : [...allStorylines];
 
         if (currentSort === 'random') {
             sortedStorylines = shuffleArray(sortedStorylines);
         } else {
             const completedSet = currentSort === 'unwatched' ? new Set(getCompletedWatchedList()) : null;
             sortedStorylines.sort((a, b) => {
+                if (arcScores) {
+                    const scoreA = arcScores.get(a) || 0;
+                    const scoreB = arcScores.get(b) || 0;
+                    if (scoreA !== scoreB) {
+                        return scoreB - scoreA;
+                    }
+                }
+
                 if (currentSort === 'oldest') {
                     return a.startEp - b.startEp;
                 } else if (currentSort === 'longest') {
@@ -909,6 +937,16 @@ if (logoEl) {
 // Search Bar Handlers (Always Visible)
 function ensureEpisodesViewActive() {
     if (window.closeCleanPlayer) window.closeCleanPlayer({ skipScrollRestore: true });
+    if (activeStorylineArc) {
+        activeStorylineArc = null;
+        if (currentCategory === 'storylines') {
+            currentCategory = 'all';
+            sessionStorage.setItem('currentCategory', 'all');
+            document.querySelectorAll('.filters .chip').forEach((c) => {
+                c.classList.toggle('active', c.getAttribute('data-category') === 'all');
+            });
+        }
+    }
     const episodesView = document.getElementById('episodes-view');
     const dashboardView = document.getElementById('fan-dashboard-view');
     const profileView = document.getElementById('profile-view');
@@ -918,10 +956,9 @@ function ensureEpisodesViewActive() {
         (historyView && historyView.style.display !== 'none');
     if (leavingSubView) {
         switchTopView('episodes-view');
-        const filterChips = document.querySelectorAll('.chip');
-        filterChips.forEach(c => c.classList.remove('active'));
-        const allChip = document.querySelector('.chip[data-category="all"]') || document.querySelector('.chip');
-        if (allChip) allChip.classList.add('active');
+        document.querySelectorAll('.filters .chip').forEach((c) => {
+            c.classList.toggle('active', c.getAttribute('data-category') === currentCategory);
+        });
         window.scrollTo({ top: 0, behavior: 'smooth' });
     } else if (episodesView && episodesView.style.display === 'none') {
         episodesView.style.display = 'block';

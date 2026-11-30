@@ -1,7 +1,7 @@
 /**
  * Watch view player, YouTube IFrame API lifecycle, background geo-probe pool, watch-time tracker, and recommendations.
  */
-import { reportDeadLinkToCloud } from './supabase.js?v=63';
+import { reportDeadLinkToCloud } from './supabase.js?v=64';
 import {
     clearCommentError,
     collapseCommentComposer,
@@ -11,12 +11,12 @@ import {
     updateCommentInsertTimestampLabel,
     updateCommentSubmitButtonState,
     updateComposerIdentity
-} from './comments.js?v=63';
-import { registerFeedHooks, refreshAllSavedButtons, updateCardElementStatus } from './feed.js?v=63';
-import { openSaveToPlaylistModal } from './playlists-ui.js?v=63';
-import { registerProfileWatchChecker, selectAndPersistAvatar, syncCurrentUserStats, updateFanDashboard } from './profile.js?v=63';
-import { initReactions, loadEpisodeReactions } from './reactions.js?v=63';
-import { initShare, resetShareModalState, updateShareTimestampLabel } from './share.js?v=63';
+} from './comments.js?v=64';
+import { registerFeedHooks, refreshAllSavedButtons, updateCardElementStatus } from './feed.js?v=64';
+import { openSaveToPlaylistModal } from './playlists-ui.js?v=64';
+import { registerProfileWatchChecker, selectAndPersistAvatar, syncCurrentUserStats, updateFanDashboard } from './profile.js?v=64';
+import { initReactions, loadEpisodeReactions } from './reactions.js?v=64';
+import { initShare, resetShareModalState, updateShareTimestampLabel } from './share.js?v=64';
 import {
     CLIP_DURATION_THRESHOLD_SECS,
     getArticleAvailabilityState,
@@ -51,14 +51,14 @@ import {
     STORAGE_LAST_OPENED,
     STORAGE_TIMESTAMPS,
     toggleSaveEpisode
-} from './storage.js?v=63';
+} from './storage.js?v=64';
 import {
     attachImageFallbackHandler,
     escapeHTML,
     formatTimestampShort,
     parseDurationSeconds,
     showCustomToast
-} from './utils.js?v=63';
+} from './utils.js?v=64';
 
 const DEFAULT_PAGE_TITLE = document.title || 'Daily Dose of TMKOC | Taarak Mehta Ka Ooltah Chashmah';
 const PROBE_POOL_SIZE = 3;

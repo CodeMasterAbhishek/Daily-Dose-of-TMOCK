@@ -10,7 +10,7 @@ import {
     saveUserAvatarToCloud,
     setEpisodeReaction,
     syncUserToCloud
-} from './supabase.js?v=63';
+} from './supabase.js?v=64';
 import {
     getAvatarInfo,
     getSelectedAvatarId,
@@ -18,14 +18,15 @@ import {
     renderAvatarBadgeHTML,
     renderAvatarPickerHTML,
     setSelectedAvatarId
-} from './avatars.js?v=63';
-import { downloadFanCardPNG, generateFanCardCanvas } from './fan-card.js?v=63';
-import { refreshOwnCommentAvatars, updateComposerIdentity } from './comments.js?v=63';
+} from './avatars.js?v=64';
+import { downloadFanCardPNG, generateFanCardCanvas } from './fan-card.js?v=64';
+import { refreshOwnCommentAvatars, updateComposerIdentity } from './comments.js?v=64';
 import {
     openDeletePlaylistModal,
     openPlaylistFormModal,
     openSaveToPlaylistModal
-} from './playlists-ui.js?v=63';
+} from './playlists-ui.js?v=64';
+import { parseSearchQuery, scoreEpisodeSearch } from './search.js?v=64';
 import {
     deleteMoment,
     getArticleById,
@@ -52,7 +53,7 @@ import {
     STORAGE_HANDLE,
     toggleEpisodeInPlaylist,
     toggleSaveEpisode
-} from './storage.js?v=63';
+} from './storage.js?v=64';
 import {
     attachImageFallbackHandler,
     escapeHTML,
@@ -61,7 +62,7 @@ import {
     getRelativeTime,
     parseDurationSeconds,
     showCustomToast
-} from './utils.js?v=63';
+} from './utils.js?v=64';
 
 let isWatchViewOpenFn = () => false;
 let profileHooks = {};
@@ -637,12 +638,11 @@ function renderLibraryTab(kind) {
     }
 
     const query = (profileLibraryQuery[kind] || '').trim().toLowerCase();
-    const filtered = query
+    const parsedLibSearch = query ? parseSearchQuery(query) : null;
+    const filtered = parsedLibSearch
         ? entries.filter((entry) => {
-            const title = (entry.article?.title || '').toLowerCase();
-            const desc = (entry.article?.description || '').toLowerCase();
-            const epStr = String(entry.epNumber || '');
-            return title.includes(query) || desc.includes(query) || epStr.includes(query);
+            const art = entry.article || { epNumber: entry.epNumber, title: '', description: '' };
+            return scoreEpisodeSearch(art, parsedLibSearch) > 0;
         })
         : entries;
 
@@ -686,24 +686,13 @@ function buildPlaylistSearchResultsHTML(queryStr, existingIdsSet) {
     const articles = getMasterArticlesList();
     if (!articles || articles.length === 0) return '';
 
-    const digitsOnly = cleanQ.replace(/\D+/g, '');
-    const exactEpNum = digitsOnly && digitsOnly === cleanQ ? parseInt(digitsOnly, 10) : null;
-
+    const parsed = parseSearchQuery(cleanQ);
     const matches = articles
-        .filter((art) => {
-            if (exactEpNum && art.epNumber === exactEpNum) return true;
-            const title = (art.title || '').toLowerCase();
-            const epStr = String(art.epNumber || '');
-            return epStr.startsWith(cleanQ) || title.includes(cleanQ);
-        })
-        .sort((a, b) => {
-            if (exactEpNum) {
-                if (a.epNumber === exactEpNum) return -1;
-                if (b.epNumber === exactEpNum) return 1;
-            }
-            return b.epNumber - a.epNumber;
-        })
-        .slice(0, 6);
+        .map((art) => ({ art, score: scoreEpisodeSearch(art, parsed) }))
+        .filter((item) => item.score > 0)
+        .sort((a, b) => (b.score - a.score) || (b.art.epNumber - a.art.epNumber))
+        .slice(0, 6)
+        .map((item) => item.art);
 
     if (matches.length === 0) {
         return '<div class="pl-quick-search-empty">No episodes matched that EP # or title.</div>';

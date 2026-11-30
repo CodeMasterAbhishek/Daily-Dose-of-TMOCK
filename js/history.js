@@ -2,11 +2,15 @@
  * Dedicated Watch History view allowing quick filtering and direct episode playback/resume.
  */
 import {
+    parseSearchQuery,
+    scoreEpisodeSearch
+} from './search.js?v=64';
+import {
     clearWatchHistory,
     getEffectiveDurationInfo,
     getWatchHistory,
     removeWatchHistoryItem
-} from './storage.js?v=63';
+} from './storage.js?v=64';
 import {
     attachImageFallbackHandler,
     escapeHTML,
@@ -14,7 +18,7 @@ import {
     getRelativeTime,
     parseDurationSeconds,
     showCustomToast
-} from './utils.js?v=63';
+} from './utils.js?v=64';
 
 let activeHistoryFilter = 'all';
 let activeHistoryQuery = '';
@@ -112,14 +116,13 @@ export function renderWatchHistoryView() {
         if (filterCounts[key]) btn.textContent = filterCounts[key];
     });
 
+    const parsedHistorySearch = activeHistoryQuery ? parseSearchQuery(activeHistoryQuery) : null;
     const filtered = fullHistory.filter((entry) => {
         if (activeHistoryFilter === 'completed' && !entry.completed) return false;
         if (activeHistoryFilter === 'in_progress' && entry.completed) return false;
-        if (activeHistoryQuery) {
-            const q = activeHistoryQuery.toLowerCase();
-            const matchEp = String(entry.epNumber).includes(q);
-            const matchTitle = String(entry.article.title || '').toLowerCase().includes(q);
-            if (!matchEp && !matchTitle) return false;
+        if (parsedHistorySearch) {
+            const art = entry.article || { epNumber: entry.epNumber, title: '', description: '' };
+            if (scoreEpisodeSearch(art, parsedHistorySearch) <= 0) return false;
         }
         return true;
     });
