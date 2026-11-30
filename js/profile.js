@@ -10,7 +10,7 @@ import {
     saveUserAvatarToCloud,
     setEpisodeReaction,
     syncUserToCloud
-} from './supabase.js?v=61';
+} from './supabase.js?v=63';
 import {
     getAvatarInfo,
     getSelectedAvatarId,
@@ -18,14 +18,14 @@ import {
     renderAvatarBadgeHTML,
     renderAvatarPickerHTML,
     setSelectedAvatarId
-} from './avatars.js?v=61';
-import { downloadFanCardPNG, generateFanCardCanvas } from './fan-card.js?v=61';
-import { refreshOwnCommentAvatars, updateComposerIdentity } from './comments.js?v=61';
+} from './avatars.js?v=63';
+import { downloadFanCardPNG, generateFanCardCanvas } from './fan-card.js?v=63';
+import { refreshOwnCommentAvatars, updateComposerIdentity } from './comments.js?v=63';
 import {
     openDeletePlaylistModal,
     openPlaylistFormModal,
     openSaveToPlaylistModal
-} from './playlists-ui.js?v=61';
+} from './playlists-ui.js?v=63';
 import {
     deleteMoment,
     getArticleById,
@@ -52,7 +52,7 @@ import {
     STORAGE_HANDLE,
     toggleEpisodeInPlaylist,
     toggleSaveEpisode
-} from './storage.js?v=61';
+} from './storage.js?v=63';
 import {
     attachImageFallbackHandler,
     escapeHTML,
@@ -61,7 +61,7 @@ import {
     getRelativeTime,
     parseDurationSeconds,
     showCustomToast
-} from './utils.js?v=61';
+} from './utils.js?v=63';
 
 let isWatchViewOpenFn = () => false;
 let profileHooks = {};
@@ -1202,6 +1202,11 @@ function bindProfileInteractions() {
     if (!libraryListenerBound) {
         libraryListenerBound = true;
         window.addEventListener('tmkoc:library-updated', refreshProfileLibraryUI);
+        window.addEventListener('tmkoc:region-updated', () => {
+            if (document.getElementById('profile-view')?.style.display !== 'none') {
+                refreshProfileLibraryUI();
+            }
+        });
     }
 
     const profileView = document.getElementById('profile-view');

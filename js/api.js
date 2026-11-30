@@ -1,7 +1,7 @@
 /**
  * API module for fetching TMKOC dataset and transforming into DailyDose article objects.
  */
-import { EPISODE_FALLBACK_THUMB } from './utils.js?v=61';
+import { EPISODE_FALLBACK_THUMB } from './utils.js?v=63';
 
 function getCategoryForEp(epNum) {
     if (epNum <= 500) return 'Classic';
@@ -143,6 +143,7 @@ export async function fetchNewsData() {
                 robustShorts: data.yt_shorts || [],
                 blockedIn: Array.isArray(data.blockedIn) ? data.blockedIn : [],
                 shortDurationSeconds: Number(data.shortDurationSeconds) || 0,
+                videoMeta: (data.videoMeta && typeof data.videoMeta === 'object') ? data.videoMeta : null,
                 image: image,
                 airDate: airDate,
                 durationText: formatTime(data.durationSeconds),

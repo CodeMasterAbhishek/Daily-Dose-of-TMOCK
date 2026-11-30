@@ -1,3 +1,44 @@
+## 🔄 Sync Report: 30 Nov 2026 (21:02 UTC)
+
+### 📊 Insights & Summary
+- **New Episodes Added:** 0 (Latest remains Ep 4881)
+- **Links Upgraded:** 26 (Upgraded clips & geo-restricted episodes with full-length links)
+
+### 📈 Upgrades (26)
+<details>
+<summary>Click to view all upgraded episodes</summary>
+
+- **Ep 4881**: 10m ➡️ 21m
+- **Ep 4880**: 11m ➡️ 21m
+- **Ep 4879**: 11m ➡️ 20m
+- **Ep 4878**: 9m ➡️ 20m
+- **Ep 4877**: 10m ➡️ 20m
+- **Ep 4876**: 9m ➡️ 16m
+- **Ep 4875**: 10m ➡️ 20m
+- **Ep 4874**: 10m ➡️ 20m
+- **Ep 4873**: 9m ➡️ 17m
+- **Ep 4872**: 9m ➡️ 21m
+- **Ep 4869**: 10m ➡️ 22m
+- **Ep 4866**: 10m ➡️ 20m
+- **Ep 4865**: 10m ➡️ 19m
+- **Ep 4863**: 11m ➡️ 18m
+- **Ep 4862**: 10m ➡️ 20m
+- **Ep 4861**: 10m ➡️ 22m
+- **Ep 4860**: 9m ➡️ 20m
+- **Ep 4854**: 11m ➡️ 20m
+- **Ep 4853**: 10m ➡️ 21m
+- **Ep 4844**: 22m ➡️ 21m
+- **Ep 4839**: 21m ➡️ 21m
+- **Ep 4798**: 21m ➡️ 21m
+- **Ep 4789**: 22m ➡️ 22m
+- **Ep 4788**: 21m ➡️ 21m
+- **Ep 4786**: 22m ➡️ 21m
+- **Ep 4785**: 22m ➡️ 22m
+
+</details>
+
+---
+
 ## 🔄 Sync Report: 30 Nov 2026 (17:44 UTC)
 
 ### 📊 Insights & Summary

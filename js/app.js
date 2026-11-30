@@ -1,9 +1,9 @@
-import { fetchNewsData, fetchStorylines } from './api.js?v=61';
-import { refreshAllRenderedCards, renderArticles, renderStorylinesGrid } from './feed.js?v=61';
-import { initHistoryView, renderWatchHistoryView } from './history.js?v=61';
-import { initPlayer, playEpisodeByParam } from './player.js?v=61';
-import { initNamePromptModal, registerProfileHooks, updateFanDashboard } from './profile.js?v=61';
-import { openStorylineShare } from './share.js?v=61';
+import { fetchNewsData, fetchStorylines } from './api.js?v=63';
+import { refreshAllRenderedCards, renderArticles, renderStorylinesGrid } from './feed.js?v=63';
+import { initHistoryView, renderWatchHistoryView } from './history.js?v=63';
+import { initPlayer, playEpisodeByParam } from './player.js?v=63';
+import { initNamePromptModal, registerProfileHooks, updateFanDashboard } from './profile.js?v=63';
+import { openStorylineShare } from './share.js?v=63';
 import {
     getArticleByEpNumber,
     getCompletedWatchedList,
@@ -14,7 +14,7 @@ import {
     registerMasterArticles,
     registerMasterStorylines,
     toggleSaveEpisode
-} from './storage.js?v=61';
+} from './storage.js?v=63';
 import {
     attachImageFallbackHandler,
     EPISODE_FALLBACK_THUMB,
@@ -23,7 +23,7 @@ import {
     getRelativeTime,
     parseDurationSeconds,
     showCustomToast
-} from './utils.js?v=61';
+} from './utils.js?v=63';
 
 // Setup current year in footer
 const yearEl = document.getElementById('year');
@@ -121,10 +121,7 @@ async function init() {
     if (activeChip) activeChip.classList.add('active');
 
     try {
-        const ipCachePromise = initializeIpCache().then(() => {
-            refreshAllRenderedCards();
-            renderContinueWatchingStrip();
-        });
+        const ipCachePromise = initializeIpCache();
         const [newsData, storylinesData] = await Promise.all([
             fetchNewsData(),
             fetchStorylines()
@@ -135,8 +132,19 @@ async function init() {
         
         registerMasterArticles(allArticles);
         registerMasterStorylines(allStorylines);
+
+        // Give geo-country detection a brief head start before first paint / deep-link playback
+        // so VPN users immediately see and play the best full-length episode for their region.
+        await Promise.race([
+            ipCachePromise,
+            new Promise((resolve) => setTimeout(resolve, 1000))
+        ]).catch(() => {});
+
         renderPage();
-        ipCachePromise.catch(() => {});
+        ipCachePromise.then(() => {
+            refreshAllRenderedCards();
+            renderContinueWatchingStrip();
+        }).catch(() => {});
 
         // Initialize sidebar fan stats and sync profile to the Global Leaderboard
         updateFanDashboard();
@@ -240,7 +248,7 @@ function getFilteredAndRankedArticles() {
                 if (!watchedA && watchedB) return -1;
                 return b.epNumber - a.epNumber;
             } else if (currentSort === 'longest') {
-                return parseDurationText(b.durationText) - parseDurationText(a.durationText);
+                return (getEffectiveDurationInfo(b).secs || parseDurationText(b.durationText)) - (getEffectiveDurationInfo(a).secs || parseDurationText(a.durationText));
             } else {
                 return b.epNumber - a.epNumber; // newest
             }
@@ -380,7 +388,8 @@ function renderStorylinePlaylistView(arc) {
             row.dataset.index = idx;
 
             const thumb = ep.image || EPISODE_FALLBACK_THUMB;
-            const dur = ep.durationText || '21:45';
+            const durInfo = getEffectiveDurationInfo(ep);
+            const dur = durInfo.isClip ? `${durInfo.timeText} (CLIP)` : (durInfo.timeText || '21:45');
             const isSaved = isEpisodeSaved(ep.id);
             const dateStr = ep.date || '';
 
@@ -757,6 +766,14 @@ window.addEventListener('tmkoc:watch-opened', () => {
 
 window.addEventListener('tmkoc:history-updated', () => {
     renderContinueWatchingStrip();
+});
+
+window.addEventListener('tmkoc:region-updated', () => {
+    refreshAllRenderedCards();
+    renderContinueWatchingStrip();
+    if (activeStorylineArc) {
+        renderStorylinePlaylistView(activeStorylineArc);
+    }
 });
 
 window.addEventListener('hashchange', () => {

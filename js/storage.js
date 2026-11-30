@@ -1,8 +1,8 @@
 /**
  * Client-side persistence, watch progress tracking, geo/availability cache, and master catalog state.
  */
-import { fetchKnownDeadLinks } from './supabase.js?v=61';
-import { formatTimestampShort, parseDurationSeconds } from './utils.js?v=61';
+import { fetchKnownDeadLinks } from './supabase.js?v=63';
+import { formatTimestampShort, parseDurationSeconds } from './utils.js?v=63';
 
 export const STORAGE_COUNTRY = 'tmkoc_user_country';
 
@@ -32,6 +32,8 @@ const masterEpNumberMap = {};
 let masterArticlesList = [];
 let masterStorylinesList = [];
 let memoryCheckerCache = null;
+let geoCountryUncertain = false;
+let pendingCloudDeadVideoIds = [];
 
 export function registerMasterArticles(articles) {
     masterArticlesList = Array.isArray(articles) ? articles : [];
@@ -39,6 +41,9 @@ export function registerMasterArticles(articles) {
         allArticlesMap[art.id] = art;
         masterEpNumberMap[art.epNumber] = art;
     });
+    if (pendingCloudDeadVideoIds.length > 0) {
+        applyCloudDeadLinks(pendingCloudDeadVideoIds);
+    }
 }
 
 export function registerMasterStorylines(storylines) {
@@ -905,15 +910,20 @@ export function getCheckerCache() {
     }
 }
 
+// Official TMKOC clips run ~9-12 min (< 15 min), while full episodes are 15-23+ min (>= 900s).
+export const CLIP_DURATION_THRESHOLD_SECS = 900;
+
 export function getUserCountryCode() {
     try {
         const stored = (localStorage.getItem(STORAGE_COUNTRY) || '').trim().toUpperCase();
         if (/^[A-Z]{2}$/.test(stored)) return stored;
     } catch (e) {}
-    try {
-        const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
-        if (tz === 'Asia/Kolkata' || tz === 'Asia/Calcutta') return 'IN';
-    } catch (e) {}
+    if (!geoCountryUncertain) {
+        try {
+            const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+            if (tz === 'Asia/Kolkata' || tz === 'Asia/Calcutta') return 'IN';
+        } catch (e) {}
+    }
     return '';
 }
 
@@ -924,6 +934,37 @@ export function isBlockedInUserCountry(article, countryCode = getUserCountryCode
         Array.isArray(article.blockedIn) &&
         article.blockedIn.includes(countryCode)
     );
+}
+
+export function isVideoBlockedInCountry(article, videoId, tier = 'main', countryCode = getUserCountryCode()) {
+    if (!article || !videoId || !countryCode) return false;
+    const meta = article.videoMeta && article.videoMeta[videoId];
+    if (meta && typeof meta === 'object') {
+        if (Array.isArray(meta.allow) && meta.allow.length > 0) {
+            return !meta.allow.includes(countryCode);
+        }
+        if (Array.isArray(meta.blocked)) {
+            return meta.blocked.includes(countryCode);
+        }
+        return false;
+    }
+    return tier !== 'short' && isBlockedInUserCountry(article, countryCode);
+}
+
+export function getCandidateDurationSeconds(article, videoId, tier = 'main', cache = getCheckerCache()) {
+    const cachedDur = Number(cache?.[videoId]?.durationSeconds) || 0;
+    if (cachedDur > 0) return cachedDur;
+    const metaDur = Number(article?.videoMeta?.[videoId]?.len) || 0;
+    if (metaDur > 0) return metaDur;
+    if (tier === 'main') {
+        const mainDur = parseDurationSeconds(article?.durationText, 0);
+        if (mainDur > 0) return mainDur;
+    }
+    if (tier === 'short') {
+        const shortDur = Number(article?.shortDurationSeconds) || 0;
+        if (shortDur > 0) return shortDur;
+    }
+    return 0;
 }
 
 export function setCheckerCache(videoId, isUnavailable, durationSeconds = null) {
@@ -951,14 +992,29 @@ export function isVideoKnownAvailable(videoId, cache = getCheckerCache()) {
     return Boolean(videoId && cache[videoId] && cache[videoId].isUnavailable === false);
 }
 
-export function getEpisodeCandidates(article) {
+export function getEpisodeCandidates(article, cache = getCheckerCache(), countryCode = getUserCountryCode()) {
     if (!article) return [];
     const seen = new Set();
     const list = [];
     const add = (videoId, tier) => {
         if (videoId && !seen.has(videoId)) {
             seen.add(videoId);
-            list.push({ videoId, tier });
+            const durationSeconds = getCandidateDurationSeconds(article, videoId, tier, cache);
+            const isClip = tier === 'short'
+                ? !(durationSeconds >= CLIP_DURATION_THRESHOLD_SECS)
+                : (durationSeconds > 0 && durationSeconds < CLIP_DURATION_THRESHOLD_SECS);
+            const isGeoBlocked = isVideoBlockedInCountry(article, videoId, tier, countryCode);
+            const isUnavailable = isGeoBlocked || isVideoKnownUnavailable(videoId, cache);
+            const isKnownAvailable = !isGeoBlocked && isVideoKnownAvailable(videoId, cache);
+            list.push({
+                videoId,
+                tier,
+                durationSeconds,
+                isClip,
+                isGeoBlocked,
+                isUnavailable,
+                isKnownAvailable
+            });
         }
     };
     add(article.videoId, 'main');
@@ -971,124 +1027,262 @@ export function getEpisodeCandidates(article) {
     return list;
 }
 
-export function getArticleAvailabilityState(article, cache = getCheckerCache(), countryCode = getUserCountryCode()) {
-    const candidates = getEpisodeCandidates(article);
-    if (candidates.length === 0) {
-        return { allUnavailable: false, isFallbackShort: false, blockedByCountry: false, shortDurationSeconds: 0 };
+/**
+ * Select the single best playable video candidate for the user's current country:
+ * always prefer a playable full-length episode (>=15m) over clips, falling back to clips only when no full video is playable.
+ */
+export function selectBestCandidate(article, cache = getCheckerCache(), countryCode = getUserCountryCode(), triedSet = null) {
+    const candidates = getEpisodeCandidates(article, cache, countryCode);
+    const remaining = triedSet ? candidates.filter((c) => !triedSet.has(c.videoId)) : candidates;
+    if (remaining.length === 0) return null;
+
+    const playable = remaining.filter((c) => !c.isUnavailable);
+    const playableFull = playable.filter((c) => !c.isClip);
+    if (playableFull.length > 0) {
+        return playableFull.find((c) => c.isKnownAvailable) || playableFull[0];
     }
-    const blockedFullByCountry = isBlockedInUserCountry(article, countryCode);
-    const hasPlayableFull = !blockedFullByCountry && candidates.some((c) => c.tier !== 'short' && !isVideoKnownUnavailable(c.videoId, cache));
-    const playableShort = candidates.find((c) => c.tier === 'short' && !isVideoKnownUnavailable(c.videoId, cache));
-    const hasPlayableShort = Boolean(playableShort);
-    const cachedShortDur = playableShort && cache[playableShort.videoId]?.durationSeconds ? Number(cache[playableShort.videoId].durationSeconds) : 0;
-    const shortDurationSeconds = cachedShortDur > 0 ? cachedShortDur : (Number(article.shortDurationSeconds) || 0);
+
+    const playableClips = playable.filter((c) => c.isClip);
+    if (playableClips.length > 0) {
+        return playableClips.find((c) => c.isKnownAvailable) || playableClips[0];
+    }
+
+    return remaining.find((c) => !c.isGeoBlocked) || remaining[0];
+}
+
+export function getArticleAvailabilityState(article, cache = getCheckerCache(), countryCode = getUserCountryCode()) {
+    const candidates = getEpisodeCandidates(article, cache, countryCode);
+    if (candidates.length === 0) {
+        return {
+            allUnavailable: false,
+            isFallbackShort: false,
+            blockedByCountry: false,
+            hasFullCandidate: false,
+            fullDurationSeconds: 0,
+            shortDurationSeconds: 0
+        };
+    }
+    const fullCandidates = candidates.filter((c) => !c.isClip);
+    const playableFull = fullCandidates.find((c) => !c.isUnavailable);
+    const clipCandidates = candidates.filter((c) => c.isClip);
+    const playableClip = clipCandidates.find((c) => !c.isUnavailable);
+
+    const hasFullCandidate = fullCandidates.length > 0;
+    const hasPlayableFull = Boolean(playableFull);
+    const hasPlayableShort = Boolean(playableClip);
+    const fullDurationSeconds = playableFull ? playableFull.durationSeconds : 0;
+    const shortDurationSeconds = playableClip
+        ? (playableClip.durationSeconds || Number(article.shortDurationSeconds) || 0)
+        : (Number(article.shortDurationSeconds) || 0);
+    const blockedByCountry = Boolean(
+        hasFullCandidate &&
+        !hasPlayableFull &&
+        hasPlayableShort &&
+        fullCandidates.some((c) => c.isGeoBlocked)
+    );
+
     return {
         allUnavailable: !hasPlayableFull && !hasPlayableShort,
-        isFallbackShort: !hasPlayableFull && hasPlayableShort,
-        blockedByCountry: blockedFullByCountry && !hasPlayableFull && hasPlayableShort,
+        isFallbackShort: hasFullCandidate && !hasPlayableFull && hasPlayableShort,
+        blockedByCountry,
+        hasFullCandidate,
+        fullDurationSeconds,
         shortDurationSeconds
     };
 }
 
-// Official TMKOC clips run ~9-12 min (< 15 min), while full episodes are 15-23+ min (>= 900s).
-export const CLIP_DURATION_THRESHOLD_SECS = 900;
-
 export function getEffectiveDurationInfo(article, cache = getCheckerCache(), countryCode = getUserCountryCode()) {
     const durText = (article && article.durationText) || '21:45';
-    const fullSecs = parseDurationSeconds(durText, 1260);
+    const rawMainSecs = parseDurationSeconds(durText, 1260);
     const avail = getArticleAvailabilityState(article, cache, countryCode);
 
     if (avail.isFallbackShort) {
         const clipSecs = avail.shortDurationSeconds > 0
             ? avail.shortDurationSeconds
-            : (fullSecs > 0 && fullSecs < CLIP_DURATION_THRESHOLD_SECS ? fullSecs : 0);
+            : (rawMainSecs > 0 && rawMainSecs < CLIP_DURATION_THRESHOLD_SECS ? rawMainSecs : 0);
         return {
             timeText: clipSecs > 0 ? formatTimestampShort(clipSecs) : '~10:00',
             secs: clipSecs > 0 ? clipSecs : 600,
             isClip: true,
             allUnavailable: avail.allUnavailable,
-            blockedByCountry: avail.blockedByCountry
+            blockedByCountry: avail.blockedByCountry,
+            hasFullCandidate: avail.hasFullCandidate
         };
     }
 
-    const isShortFull = fullSecs > 0 && fullSecs < CLIP_DURATION_THRESHOLD_SECS;
+    if (!avail.allUnavailable && avail.fullDurationSeconds > 0) {
+        return {
+            timeText: formatTimestampShort(avail.fullDurationSeconds),
+            secs: avail.fullDurationSeconds,
+            isClip: false,
+            allUnavailable: false,
+            blockedByCountry: false,
+            hasFullCandidate: true
+        };
+    }
+
+    const fallbackSecs = (!avail.hasFullCandidate && avail.shortDurationSeconds > 0)
+        ? avail.shortDurationSeconds
+        : rawMainSecs;
+    const isShortFull = fallbackSecs > 0 && fallbackSecs < CLIP_DURATION_THRESHOLD_SECS;
     return {
-        timeText: durText,
-        secs: fullSecs,
+        timeText: fallbackSecs > 0 ? formatTimestampShort(fallbackSecs) : durText,
+        secs: fallbackSecs || 1260,
         isClip: isShortFull,
         allUnavailable: avail.allUnavailable,
-        blockedByCountry: false
+        blockedByCountry: avail.blockedByCountry,
+        hasFullCandidate: avail.hasFullCandidate
     };
 }
 
-export async function initializeIpCache() {
-    const geoFetchPromise = (async () => {
-        const endpoints = [
-            'https://api.country.is/',
-            'https://get.geojs.io/v1/ip/country.json',
-            'https://api.ipify.org?format=json'
-        ];
-        for (const ep of endpoints) {
-            const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-            const timer = controller ? setTimeout(() => controller.abort(), 2200) : null;
-            try {
-                const res = await fetch(ep, controller ? { signal: controller.signal } : undefined);
-                if (!res.ok) continue;
-                const data = await res.json();
-                const country = String(data.country || '').trim().toUpperCase();
-                let changedRegion = false;
+function isVideoRegionallyAllowedForCountry(videoId, countryCode) {
+    if (!videoId || !countryCode || masterArticlesList.length === 0) return false;
+    for (const art of masterArticlesList) {
+        if (!art) continue;
+        const meta = art.videoMeta && art.videoMeta[videoId];
+        if (meta && typeof meta === 'object') {
+            if (Array.isArray(meta.allow) && meta.allow.length > 0) {
+                return meta.allow.includes(countryCode);
+            }
+            if (Array.isArray(meta.blocked) && meta.blocked.length > 0) {
+                return !meta.blocked.includes(countryCode);
+            }
+            return false;
+        }
+        const isMainOrBackup = art.videoId === videoId || (Array.isArray(art.robustFallbacks) && art.robustFallbacks.includes(videoId));
+        if (isMainOrBackup && Array.isArray(art.blockedIn) && art.blockedIn.length > 0) {
+            return !art.blockedIn.includes(countryCode);
+        }
+    }
+    return false;
+}
 
-                if (/^[A-Z]{2}$/.test(country)) {
-                    const prevCountry = localStorage.getItem(STORAGE_COUNTRY);
-                    if (prevCountry && prevCountry !== country) {
-                        changedRegion = true;
-                    }
-                    localStorage.setItem(STORAGE_COUNTRY, country);
-                }
-
-                if (data.ip) {
-                    const encoder = new TextEncoder();
-                    const hashBuffer = await crypto.subtle.digest('SHA-256', encoder.encode(String(data.ip)));
-                    const hashArray = Array.from(new Uint8Array(hashBuffer));
-                    const ipHash = hashArray.map((b) => b.toString(16).padStart(2, '0')).join('');
-                    const lastHash = localStorage.getItem('tmkoc_last_ip_hash');
-                    if (lastHash && lastHash !== ipHash) {
-                        changedRegion = true;
-                    }
-                    localStorage.setItem('tmkoc_last_ip_hash', ipHash);
-                    localStorage.removeItem('tmkoc_last_ip');
-                }
-
-                if (changedRegion) {
-                    localStorage.removeItem('tmkoc_checker_cache');
-                    memoryCheckerCache = null;
-                }
+function applyCloudDeadLinks(deadVideoIds) {
+    if (!Array.isArray(deadVideoIds) || deadVideoIds.length === 0) return;
+    try {
+        const cache = getCheckerCache();
+        const now = Date.now();
+        const countryCode = getUserCountryCode();
+        let changed = false;
+        deadVideoIds.forEach((vidId) => {
+            // Do not let dead-link reports from geo-blocked regions poison countries where the video is playable
+            if (isVideoRegionallyAllowedForCountry(vidId, countryCode)) {
                 return;
-            } catch (e) {
-            } finally {
-                if (timer) clearTimeout(timer);
+            }
+            if (!cache[vidId] || !cache[vidId].isUnavailable) {
+                cache[vidId] = { isUnavailable: true, timestamp: now };
+                changed = true;
+            }
+        });
+        if (changed) {
+            memoryCheckerCache = cache;
+            localStorage.setItem('tmkoc_checker_cache', JSON.stringify(cache));
+        }
+    } catch (e) {}
+}
+
+async function fetchGeoEndpoint(url, timeoutMs = 1800, requireCountry = true) {
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+    try {
+        const res = await fetch(url, controller ? { signal: controller.signal } : undefined);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        const country = String(data.country || '').trim().toUpperCase();
+        const validCountry = /^[A-Z]{2}$/.test(country) ? country : '';
+        const ip = data.ip ? String(data.ip).trim() : '';
+        if (requireCountry && !validCountry) {
+            throw new Error('Missing valid country code');
+        }
+        if (!validCountry && !ip) {
+            throw new Error('Empty geo payload');
+        }
+        return { country: validCountry, ip };
+    } finally {
+        if (timer) clearTimeout(timer);
+    }
+}
+
+export async function initializeIpCache() {
+    let regionChanged = false;
+    let prevCountry = '';
+    let resolvedCountry = '';
+
+    const geoFetchPromise = (async () => {
+        try {
+            prevCountry = (localStorage.getItem(STORAGE_COUNTRY) || '').trim().toUpperCase();
+        } catch (e) {}
+
+        let payload = null;
+        try {
+            payload = await Promise.any([
+                fetchGeoEndpoint('https://api.country.is/', 1800, true),
+                fetchGeoEndpoint('https://get.geojs.io/v1/ip/country.json', 1800, true)
+            ]);
+        } catch (e) {
+            try {
+                payload = await fetchGeoEndpoint('https://api.ipify.org?format=json', 1500, false);
+            } catch (e2) {
+                payload = null;
             }
         }
+
+        if (!payload) return;
+
+        let changedRegion = false;
+        if (payload.country) {
+            resolvedCountry = payload.country;
+            if (prevCountry && prevCountry !== payload.country) {
+                changedRegion = true;
+            }
+            try { localStorage.setItem(STORAGE_COUNTRY, payload.country); } catch (e) {}
+            geoCountryUncertain = false;
+        }
+
+        if (payload.ip) {
+            try {
+                const encoder = new TextEncoder();
+                const hashBuffer = await crypto.subtle.digest('SHA-256', encoder.encode(payload.ip));
+                const hashArray = Array.from(new Uint8Array(hashBuffer));
+                const ipHash = hashArray.map((b) => b.toString(16).padStart(2, '0')).join('');
+                const lastHash = localStorage.getItem('tmkoc_last_ip_hash');
+                if (lastHash && lastHash !== ipHash) {
+                    changedRegion = true;
+                }
+                localStorage.setItem('tmkoc_last_ip_hash', ipHash);
+                localStorage.removeItem('tmkoc_last_ip');
+            } catch (e) {}
+        }
+
+        if (changedRegion && !payload.country) {
+            // IP changed (e.g. VPN toggled) and country lookup failed; clear stale stored country
+            try { localStorage.removeItem(STORAGE_COUNTRY); } catch (e) {}
+            geoCountryUncertain = true;
+            resolvedCountry = '';
+        }
+
+        if (changedRegion) {
+            try { localStorage.removeItem('tmkoc_checker_cache'); } catch (e) {}
+            memoryCheckerCache = null;
+        }
+
+        regionChanged = changedRegion || Boolean(resolvedCountry && resolvedCountry !== prevCountry);
     })();
 
     const deadLinksPromise = fetchKnownDeadLinks().catch(() => []);
     const [, deadVideoIds] = await Promise.all([geoFetchPromise, deadLinksPromise]);
 
-    try {
-        if (deadVideoIds && deadVideoIds.length > 0) {
-            const cache = getCheckerCache();
-            const now = Date.now();
-            let changed = false;
-            deadVideoIds.forEach((vidId) => {
-                if (!cache[vidId] || !cache[vidId].isUnavailable) {
-                    cache[vidId] = { isUnavailable: true, timestamp: now };
-                    changed = true;
+    pendingCloudDeadVideoIds = Array.isArray(deadVideoIds) ? deadVideoIds : [];
+    applyCloudDeadLinks(pendingCloudDeadVideoIds);
+
+    if (regionChanged) {
+        try {
+            window.dispatchEvent(new CustomEvent('tmkoc:region-updated', {
+                detail: {
+                    country: getUserCountryCode(),
+                    prevCountry
                 }
-            });
-            if (changed) {
-                memoryCheckerCache = cache;
-                localStorage.setItem('tmkoc_checker_cache', JSON.stringify(cache));
-            }
-        }
-    } catch (e) {}
+            }));
+        } catch (e) {}
+    }
 }

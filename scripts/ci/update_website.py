@@ -11,6 +11,7 @@ import time
 import datetime
 import tempfile
 import urllib.request
+import xml.etree.ElementTree as ET
 
 try:
     import scrapetube
@@ -60,9 +61,11 @@ def duration_str_to_seconds(duration_str):
         pass
     return 0
 
+RE_PROMO = re.compile(r'\b(?:teaser|promo|precap|coming\s+up\s+next)\b', re.IGNORECASE)
+
+
 def is_promo(title: str) -> bool:
-    title_lower = title.lower()
-    return any(k in title_lower for k in ['teaser', 'promo', 'precap', 'coming up next'])
+    return bool(RE_PROMO.search(title or ""))
 
 def is_geoblocked_title(title: str) -> bool:
     title_lower = title.lower()
@@ -80,17 +83,19 @@ def is_single_episode(title: str, description: str, channel: str, ep_num: int, r
     desc_lower = description.lower()
     combined_text = title_lower + " " + desc_lower
 
-    m = RE_EPISODE_RANGE.search(combined_text)
+    m = RE_EPISODE_RANGE.search(title_lower)
     if m and int(m.group(1)) != int(m.group(2)):
         n1, n2 = int(m.group(1)), int(m.group(2))
         if abs(n2 - n1) >= 2:
             return False
 
-    if any(k in combined_text for k in ['compilation', 'best of', 'full movie', 'mega episode']):
+    # Only reject compilations/full movies/promos based on the video's own title,
+    # because official TMKOC single-episode descriptions contain playlist footer text like "Watch the FULL MOVIE..."
+    if any(k in title_lower for k in ['compilation', 'best of', 'full movie', 'mega episode']):
         return False
-        
+
     if require_full:
-        if any(k in combined_text for k in ['teaser', 'promo', 'precap', 'coming up next']):
+        if RE_PROMO.search(title_lower):
             return False
 
     ep_extract = RE_EP_EXTRACT.search(title_lower)
@@ -201,32 +206,90 @@ def estimate_broadcast_date(ep_num: int, db: dict) -> str:
     return datetime.date.today().strftime("%d %b %Y")
 
 
-def get_video_score(mins: int, channel: str, title: str) -> int:
-    channel_lower = channel.lower().strip()
-    
-    # EXACT whitelist to prevent ANY random channels
-    official_channels = [
-        'sony sab', 'taarak mehta ka ooltah chashmah', 'sony pal',
-        'taarak mehta ka ooltah chashmah episodes', 'liv comedy',
-        'taarak mehta ka ooltah chashmah movies'
-    ]
-    
-    if channel_lower not in official_channels:
-        return -9999999  # INSTANTLY REJECT ANY UNOFFICIAL CHANNEL
-        
-    c_score = 0
+FULL_EPISODE_MIN_SECS = 900
+CLIP_MIN_SECS = 300
+
+AUDIENCE_COUNTRIES = {'IN', 'PK', 'BD', 'NP', 'LK', 'AE', 'GB', 'US', 'CA', 'AU'}
+
+KNOWN_YT_COUNTRIES = frozenset({
+    'AD', 'AE', 'AF', 'AG', 'AI', 'AL', 'AM', 'AO', 'AQ', 'AR', 'AS', 'AT', 'AU', 'AW', 'AX', 'AZ',
+    'BA', 'BB', 'BD', 'BE', 'BF', 'BG', 'BH', 'BI', 'BJ', 'BL', 'BM', 'BN', 'BO', 'BQ', 'BR', 'BS',
+    'BT', 'BV', 'BW', 'BY', 'BZ', 'CA', 'CC', 'CD', 'CF', 'CG', 'CH', 'CI', 'CK', 'CL', 'CM', 'CN',
+    'CO', 'CR', 'CU', 'CV', 'CW', 'CX', 'CY', 'CZ', 'DE', 'DJ', 'DK', 'DM', 'DO', 'DZ', 'EC', 'EE',
+    'EG', 'EH', 'ER', 'ES', 'ET', 'FI', 'FJ', 'FK', 'FM', 'FO', 'FR', 'GA', 'GB', 'GD', 'GE', 'GF',
+    'GG', 'GH', 'GI', 'GL', 'GM', 'GN', 'GP', 'GQ', 'GR', 'GS', 'GT', 'GU', 'GW', 'GY', 'HK', 'HM',
+    'HN', 'HR', 'HT', 'HU', 'ID', 'IE', 'IL', 'IM', 'IN', 'IO', 'IQ', 'IR', 'IS', 'IT', 'JE', 'JM',
+    'JO', 'JP', 'KE', 'KG', 'KH', 'KI', 'KM', 'KN', 'KP', 'KR', 'KW', 'KY', 'KZ', 'LA', 'LB', 'LC',
+    'LI', 'LK', 'LR', 'LS', 'LT', 'LU', 'LV', 'LY', 'MA', 'MC', 'MD', 'ME', 'MF', 'MG', 'MH', 'MK',
+    'ML', 'MM', 'MN', 'MO', 'MP', 'MQ', 'MR', 'MS', 'MT', 'MU', 'MV', 'MW', 'MX', 'MY', 'MZ', 'NA',
+    'NC', 'NE', 'NF', 'NG', 'NI', 'NL', 'NO', 'NP', 'NR', 'NU', 'NZ', 'OM', 'PA', 'PE', 'PF', 'PG',
+    'PH', 'PK', 'PL', 'PM', 'PN', 'PR', 'PS', 'PT', 'PW', 'PY', 'QA', 'RE', 'RO', 'RS', 'RU', 'RW',
+    'SA', 'SB', 'SC', 'SD', 'SE', 'SG', 'SH', 'SI', 'SJ', 'SK', 'SL', 'SM', 'SN', 'SO', 'SR', 'SS',
+    'ST', 'SV', 'SX', 'SY', 'SZ', 'TC', 'TD', 'TF', 'TG', 'TH', 'TJ', 'TK', 'TL', 'TM', 'TN', 'TO',
+    'TR', 'TT', 'TV', 'TW', 'TZ', 'UA', 'UG', 'UM', 'US', 'UY', 'UZ', 'VA', 'VC', 'VE', 'VG', 'VI',
+    'VN', 'VU', 'WF', 'WS', 'YE', 'YT', 'ZA', 'ZM', 'ZW',
+})
+
+# Official channel & playlist RSS feeds (unaffected by CI runner IP geo-filtering).
+OFFICIAL_RSS_FEEDS = [
+    ("playlist", "PLu-aQw7p1PR-NLR0NW1hIV2MjNlJIfHof", "Taarak Mehta Ka Ooltah Chashmah Episodes"),
+    ("playlist", "PLu-aQw7p1PR-iJ25Fy2-nENr9NwpTt5cr", "Taarak Mehta Ka Ooltah Chashmah Episodes"),
+    ("channel", "UC54_ux4BnaJwkVFn5M391XQ", "Taarak Mehta Ka Ooltah Chashmah Episodes"),
+    ("channel", "UCnSFZ-olBoLGLRUS_3RI2Aw", "Taarak Mehta Ka Ooltah Chashmah"),
+    ("channel", "UC2xlDOylZ4XX9TVqACAkflA", "Taarak Mehta ka Ooltah Chashmah Movies"),
+    ("playlist", "PLXLtdQLvCrBU", "Taarak Mehta ka Ooltah Chashmah Movies"),
+    ("channel", "UC6-F5tO8uklgE9Zy8IvbdFw", "Sony SAB"),
+]
+
+
+def get_channel_score(channel: str) -> int:
+    channel_lower = (channel or "").lower().strip()
+    if channel_lower not in VALID_CHANNELS:
+        return -9999999
     if channel_lower == 'sony sab':
-        c_score = 100
-    elif 'taarak mehta' in channel_lower:
-        c_score = 80
-    elif channel_lower == 'sony pal':
-        c_score = 20
-        
-    is_full = 1000 if mins >= 15 else 0
-    is_double = 1000 if mins >= 35 else 0
-    compilation_penalty = -5000 if is_compilation(title) else 0
-    
-    return is_full + is_double + compilation_penalty + c_score * 10 + mins
+        return 100
+    if channel_lower == 'taarak mehta ka ooltah chashmah':
+        return 90
+    if channel_lower == 'taarak mehta ka ooltah chashmah episodes':
+        return 85
+    if 'taarak mehta' in channel_lower:
+        return 80
+    if channel_lower == 'liv comedy':
+        return 70
+    if channel_lower == 'sony pal':
+        return 20
+    return 10
+
+
+def get_video_score(secs: int, channel: str, title: str, countries=None) -> int:
+    c_score = get_channel_score(channel)
+    if c_score < 0:
+        return -9999999
+    if is_compilation(title):
+        return -5000
+
+    countries_set = set(countries or ())
+    is_full = 100000 if secs >= FULL_EPISODE_MIN_SECS else 0
+    is_double = 500 if secs >= 2100 else 0
+    in_bonus = 20000 if 'IN' in countries_set else 0
+    aud_bonus = 500 * len(countries_set & AUDIENCE_COUNTRIES)
+    world_bonus = len(countries_set)
+    mins = secs // 60
+    return is_full + is_double + in_bonus + aud_bonus + world_bonus + c_score * 10 + mins
+
+
+def get_video_rank_key(meta: dict, fallback_channel: str = '') -> tuple:
+    """Sort key preferring full episodes (>=900s), broad audience availability (especially IN), longer clips, and official channel tier."""
+    secs = int((meta or {}).get('len') or 0)
+    countries = set((meta or {}).get('countries') or ())
+    channel = (meta or {}).get('author') or fallback_channel or ''
+    is_full = 1 if secs >= FULL_EPISODE_MIN_SECS else 0
+    has_in = 1 if 'IN' in countries else 0
+    aud_count = len(countries & AUDIENCE_COUNTRIES)
+    if is_full:
+        return (is_full, has_in, aud_count, len(countries), get_channel_score(channel), secs)
+    # For clips, prefer longer clip duration ahead of channel sub-brand score
+    return (is_full, has_in, aud_count, len(countries), secs, get_channel_score(channel))
 
 
 # ───────────────────────────── JSON I/O ─────────────────────────────
@@ -253,89 +316,10 @@ def save_db(db):
             json.dump(db, f, separators=(',', ':'), ensure_ascii=False)
 
 
-# ───────────────────────────── YouTube Search ─────────────────────────────
-
-def find_episode(ep_num: int, require_full: bool = False):
-    """Search YouTube for a specific episode and return the best match + fallbacks."""
-    search_queries = [
-        f"Ep {ep_num} Taarak Mehta Ka Ooltah Chashmah",
-        f"Taarak Mehta Ka Ooltah Chashmah Episode {ep_num}",
-        f"Taarak Mehta Ka Ooltah Chashmah एपिसोड {ep_num}",
-        f"TMKOC Episode {ep_num} Full Episode",
-    ]
-
-    best_match = None
-    best_score = -1
-    best_mins = -1
-    fallback_id = None
-    short_id = None
-
-    for query in search_queries:
-        try:
-            videos = scrapetube.get_search(query, limit=10)
-            for vid in videos:
-                title_runs = vid.get('title', {}).get('runs', [])
-                title = "".join([r.get('text', '') for r in title_runs]).strip()
-                vid_id = vid.get('videoId', '')
-                channel = vid.get('ownerText', {}).get('runs', [{}])[0].get('text', '')
-                description = extract_description_text(vid)
-
-                if vid_id and is_single_episode(title, description, channel, ep_num, require_full):
-                    time_text = vid.get('publishedTimeText', {}).get('simpleText', '')
-                    date_str = extract_date_from_text(title) or extract_date_from_text(description) or parse_relative_date(time_text)
-                    duration_str = vid.get('lengthText', {}).get('simpleText', '0:00')
-                    
-                    if require_full and is_promo(title):
-                        continue
-                        
-                    mins = get_minutes(duration_str)
-                    if mins > 55:
-                        continue
-                        
-                    score = get_video_score(mins, channel, title)
-                        
-                    if score > best_score:
-                        # Demote old best to fallback
-                        if best_match and best_match['vid_id'] != vid_id:
-                            if best_mins >= 15:
-                                fallback_id = best_match['vid_id']
-                            elif best_mins >= 8 and not short_id:
-                                short_id = best_match['vid_id']
-                        best_score = score
-                        best_mins = mins
-                        best_match = {
-                            'vid_id': vid_id,
-                            'title': title,
-                            'date_str': date_str,
-                            'duration_str': duration_str,
-                            'duration_secs': duration_str_to_seconds(duration_str),
-                            'channel': channel,
-                        }
-                    elif best_match and vid_id != best_match['vid_id']:
-                        if not fallback_id and mins >= 15:
-                            fallback_id = vid_id
-                        elif not short_id and 8 <= mins < 15:
-                            short_id = vid_id
-        except Exception as e:
-            print(f"  [WARN] Search query failed: {e}")
-            continue
-            
-        if best_mins > 15 and fallback_id and short_id:
-            break
-
-    if best_match:
-        best_match['fallback_id'] = fallback_id
-        best_match['short_id'] = short_id
-        return best_match
-    return None
-
-
-# ───────────────────────────── Regional Geo-Restriction Refresh ─────────────────────────────
-
-AUDIENCE_COUNTRIES = {'IN', 'PK', 'BD', 'NP', 'LK', 'AE', 'GB', 'US', 'CA', 'AU'}
+# ───────────────────────────── YouTube Player Metadata & RSS Discovery ─────────────────────────────
 
 def fetch_yt_region_meta(vid, cache=None):
-    """Fetch country availability and duration from YouTube's player endpoint."""
+    """Fetch country availability, exact duration, title, author, and playability from YouTube's player endpoint."""
     if not vid:
         return None
     if cache is not None and vid in cache:
@@ -353,10 +337,20 @@ def fetch_yt_region_meta(vid, cache=None):
             data = json.loads(resp.read().decode('utf-8'))
         vd = data.get('videoDetails', {})
         mf = data.get('microformat', {}).get('playerMicroformatRenderer', {})
+        ps = data.get('playabilityStatus', {})
         countries = set(mf.get('availableCountries') or [])
+        length_secs = int(vd.get('lengthSeconds') or 0)
+        status = ps.get('status', '')
+        is_dead = status in ('ERROR', 'UNPLAYABLE', 'LOGIN_REQUIRED') and not countries and length_secs == 0
         meta = {
-            'len': int(vd.get('lengthSeconds') or 0),
+            'vid_id': vid,
+            'len': length_secs,
             'countries': countries,
+            'title': (vd.get('title') or '').strip(),
+            'author': (vd.get('author') or '').strip(),
+            'description': (vd.get('shortDescription') or '').strip(),
+            'status': status,
+            'is_dead': is_dead,
         }
     except Exception:
         meta = None
@@ -364,223 +358,576 @@ def fetch_yt_region_meta(vid, cache=None):
         cache[vid] = meta
     return meta
 
-def refresh_regional_metadata(db, ep_nums=None):
-    """Update blockedIn, shortDurationSeconds, and yt_shorts order for recent or geo-tagged episodes."""
+
+def format_iso_date_to_display(iso_str: str) -> str:
+    if not iso_str:
+        return ""
+    try:
+        dt = datetime.datetime.strptime(iso_str[:10], "%Y-%m-%d")
+        return dt.strftime("%d %b %Y")
+    except ValueError:
+        return ""
+
+
+def build_rss_episode_index(yt_cache=None):
+    """Fetch official YouTube channel/playlist Atom RSS feeds so geo-blocked uploads are never hidden by IP search."""
+    if yt_cache is None:
+        yt_cache = {}
+    index = {}
+    seen_pairs = set()
+    ns = {'atom': 'http://www.w3.org/2005/Atom', 'yt': 'http://www.youtube.com/xml/schemas/2015'}
+
+    for kind, feed_id, default_channel in OFFICIAL_RSS_FEEDS:
+        param = 'playlist_id' if kind == 'playlist' else 'channel_id'
+        url = f'https://www.youtube.com/feeds/videos.xml?{param}={feed_id}'
+        try:
+            req = urllib.request.Request(url, headers={'User-Agent': 'Mozilla/5.0'})
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                xml_data = resp.read().decode('utf-8')
+            root = ET.fromstring(xml_data)
+        except Exception as e:
+            print(f"  [WARN] RSS feed {feed_id} fetch failed: {e}")
+            continue
+
+        for entry in root.findall('atom:entry', ns):
+            vid_el = entry.find('yt:videoId', ns)
+            title_el = entry.find('atom:title', ns)
+            pub_el = entry.find('atom:published', ns)
+            author_el = entry.find('atom:author/atom:name', ns)
+            vid_id = (vid_el.text or '').strip() if vid_el is not None else ''
+            title = (title_el.text or '').strip() if title_el is not None else ''
+            pub_raw = (pub_el.text or '').strip() if pub_el is not None else ''
+            channel = (author_el.text or default_channel or '').strip() if author_el is not None else default_channel
+
+            if not vid_id or not title:
+                continue
+            title_lower = title.lower()
+            if '#shorts' in title_lower or is_promo(title) or is_compilation(title):
+                continue
+
+            ep_match = RE_EP_EXTRACT.search(title_lower) or re.search(r'\b(?:newepisode|ep|episode)\s*#?\s*0*(\d{1,4})\b', title_lower)
+            if not ep_match:
+                continue
+            ep_num = int(ep_match.group(1))
+            if (ep_num, vid_id) in seen_pairs:
+                continue
+
+            meta = fetch_yt_region_meta(vid_id, yt_cache)
+            if not meta or meta.get('is_dead'):
+                continue
+            secs = meta.get('len', 0)
+            if secs < CLIP_MIN_SECS or secs > 3300:
+                continue
+            resolved_title = meta.get('title') or title
+            resolved_channel = meta.get('author') or channel
+            resolved_desc = meta.get('description') or ''
+            if not is_single_episode(resolved_title, resolved_desc, resolved_channel, ep_num, require_full=False):
+                continue
+
+            seen_pairs.add((ep_num, vid_id))
+            date_str = extract_date_from_text(resolved_title) or extract_date_from_text(resolved_desc) or format_iso_date_to_display(pub_raw)
+            m, s = divmod(secs, 60)
+            index.setdefault(ep_num, []).append({
+                'vid_id': vid_id,
+                'title': resolved_title,
+                'date_str': date_str,
+                'duration_str': f"{m}:{s:02d}",
+                'duration_secs': secs,
+                'channel': resolved_channel,
+                'countries': meta.get('countries') or set(),
+            })
+
+    return index
+
+
+def find_episode(ep_num: int, require_full: bool = False, rss_index=None, yt_cache=None):
+    """Search YouTube (via official RSS feeds + scrapetube search) and return best full + backup + short candidates."""
+    if yt_cache is None:
+        yt_cache = {}
+
+    candidates_by_id = {}
+
+    def register_candidate(vid_id, title, date_str, duration_str, duration_secs, channel, countries=None):
+        if not vid_id:
+            return
+        if countries is None or duration_secs <= 0:
+            meta = fetch_yt_region_meta(vid_id, yt_cache)
+            if meta:
+                if meta.get('is_dead'):
+                    return
+                if meta.get('len', 0) > 0:
+                    duration_secs = meta['len']
+                    m, s = divmod(duration_secs, 60)
+                    duration_str = f"{m}:{s:02d}"
+                countries = meta.get('countries') or set()
+                if not title and meta.get('title'):
+                    title = meta['title']
+                if not channel and meta.get('author'):
+                    channel = meta['author']
+        if duration_secs < CLIP_MIN_SECS or duration_secs > 3300:
+            return
+        if is_promo(title) or is_compilation(title):
+            return
+        if get_channel_score(channel) < 0:
+            return
+
+        score = get_video_score(duration_secs, channel, title, countries)
+        rank_key = get_video_rank_key({
+            'len': duration_secs,
+            'countries': countries or set(),
+            'author': channel,
+        }, channel)
+        existing = candidates_by_id.get(vid_id)
+        if not existing or rank_key > existing['rank_key']:
+            candidates_by_id[vid_id] = {
+                'vid_id': vid_id,
+                'title': title,
+                'date_str': date_str,
+                'duration_str': duration_str,
+                'duration_secs': duration_secs,
+                'channel': channel,
+                'countries': set(countries or ()),
+                'score': score,
+                'rank_key': rank_key,
+            }
+
+    if rss_index and ep_num in rss_index:
+        for item in rss_index[ep_num]:
+            register_candidate(
+                item['vid_id'],
+                item['title'],
+                item['date_str'],
+                item['duration_str'],
+                item['duration_secs'],
+                item['channel'],
+                item.get('countries'),
+            )
+
+    has_in_full = any(
+        c['duration_secs'] >= FULL_EPISODE_MIN_SECS and 'IN' in c['countries']
+        for c in candidates_by_id.values()
+    )
+    has_any_full = any(c['duration_secs'] >= FULL_EPISODE_MIN_SECS for c in candidates_by_id.values())
+    has_in_clip = any(
+        CLIP_MIN_SECS <= c['duration_secs'] < FULL_EPISODE_MIN_SECS and 'IN' in c['countries']
+        for c in candidates_by_id.values()
+    )
+
+    search_queries = [
+        f"Ep {ep_num} Taarak Mehta Ka Ooltah Chashmah",
+        f"Taarak Mehta Ka Ooltah Chashmah Episode {ep_num}",
+        f"Taarak Mehta Ka Ooltah Chashmah एपिसोड {ep_num}",
+        f"TMKOC Episode {ep_num} Full Episode",
+    ]
+
+    if not (has_in_full and has_in_clip):
+        for q_idx, query in enumerate(search_queries):
+            if has_any_full and has_in_clip and q_idx >= 1:
+                break
+            try:
+                videos = scrapetube.get_search(query, limit=10)
+                for vid in videos:
+                    title_runs = vid.get('title', {}).get('runs', [])
+                    title = "".join([r.get('text', '') for r in title_runs]).strip()
+                    vid_id = vid.get('videoId', '')
+                    channel = vid.get('ownerText', {}).get('runs', [{}])[0].get('text', '')
+                    description = extract_description_text(vid)
+
+                    if not vid_id or not is_single_episode(title, description, channel, ep_num, require_full):
+                        continue
+                    if is_promo(title):
+                        continue
+
+                    time_text = vid.get('publishedTimeText', {}).get('simpleText', '')
+                    date_str = extract_date_from_text(title) or extract_date_from_text(description) or parse_relative_date(time_text)
+                    duration_str = vid.get('lengthText', {}).get('simpleText', '0:00')
+                    duration_secs = duration_str_to_seconds(duration_str)
+                    if duration_secs <= 0:
+                        continue
+                    if duration_secs > 3300:
+                        continue
+
+                    register_candidate(vid_id, title, date_str, duration_str, duration_secs, channel)
+            except Exception as e:
+                print(f"  [WARN] Search query failed: {e}")
+                continue
+
+            has_in_full = any(
+                c['duration_secs'] >= FULL_EPISODE_MIN_SECS and 'IN' in c['countries']
+                for c in candidates_by_id.values()
+            )
+            has_any_full = any(c['duration_secs'] >= FULL_EPISODE_MIN_SECS for c in candidates_by_id.values())
+            has_in_clip = any(
+                CLIP_MIN_SECS <= c['duration_secs'] < FULL_EPISODE_MIN_SECS and 'IN' in c['countries']
+                for c in candidates_by_id.values()
+            )
+            if has_in_full and has_in_clip:
+                break
+
+    if not candidates_by_id:
+        return None
+
+    all_cands = sorted(candidates_by_id.values(), key=lambda c: c['rank_key'], reverse=True)
+    full_cands = [c for c in all_cands if c['duration_secs'] >= FULL_EPISODE_MIN_SECS]
+    clip_cands = [c for c in all_cands if CLIP_MIN_SECS <= c['duration_secs'] < FULL_EPISODE_MIN_SECS]
+
+    best_match = full_cands[0] if full_cands else (clip_cands[0] if clip_cands else None)
+    if not best_match:
+        return None
+
+    best_match = dict(best_match)
+    best_match['full_ids'] = [c['vid_id'] for c in full_cands]
+    best_match['short_ids'] = [c['vid_id'] for c in clip_cands]
+    best_match['fallback_id'] = full_cands[1]['vid_id'] if len(full_cands) > 1 else None
+    best_match['short_id'] = clip_cands[0]['vid_id'] if clip_cands else None
+    return best_match
+
+
+# ───────────────────────────── Regional Geo-Restriction Refresh & Normalization ─────────────────────────────
+
+def build_video_meta_entry(meta: dict, world_countries: set) -> dict:
+    entry = {}
+    length_secs = int((meta or {}).get('len') or 0)
+    if length_secs > 0:
+        entry['len'] = length_secs
+    countries = set((meta or {}).get('countries') or ())
+    if countries:
+        if len(countries) <= 30:
+            entry['allow'] = sorted(countries)
+        else:
+            missing = sorted(world_countries - countries)
+            if missing:
+                entry['blocked'] = missing
+    return entry
+
+
+def normalize_episode_candidates(ep_data: dict, yt_cache: dict, world_countries: set) -> bool:
+    """Partition candidates into full (>=900s) vs clips (<900s), promote best full to yt_main, and update videoMeta/blockedIn."""
+    raw_ids = []
+    seen = set()
+    for vid in [ep_data.get('yt_main')] + list(ep_data.get('yt_backups') or []) + list(ep_data.get('yt_shorts') or []):
+        if vid and vid not in seen:
+            seen.add(vid)
+            raw_ids.append(vid)
+
+    if not raw_ids:
+        return False
+
+    metas = {}
+    for vid in raw_ids:
+        m = fetch_yt_region_meta(vid, yt_cache)
+        if m:
+            metas[vid] = m
+            if len(m.get('countries') or ()) >= 245:
+                world_countries.update(m['countries'])
+
+    if not metas:
+        return False
+
+    changed = False
+    full_vids = []
+    clip_vids = []
+    unknown_vids = []
+
+    for vid in raw_ids:
+        m = metas.get(vid)
+        if not m or m.get('is_dead'):
+            continue
+        secs = m.get('len', 0)
+        if secs >= FULL_EPISODE_MIN_SECS:
+            full_vids.append(vid)
+        elif secs >= CLIP_MIN_SECS:
+            clip_vids.append(vid)
+        elif secs == 0:
+            unknown_vids.append(vid)
+        # Drop <300s promos/precaps when better candidates exist
+
+    if full_vids:
+        full_vids.sort(key=lambda v: get_video_rank_key(metas[v]), reverse=True)
+        clip_vids.sort(key=lambda v: get_video_rank_key(metas[v]), reverse=True)
+
+        new_main = full_vids[0]
+        new_backups = full_vids[1:] + [v for v in unknown_vids if v != new_main]
+        new_shorts = clip_vids
+        new_dur = metas[new_main]['len']
+
+        if ep_data.get('yt_main') != new_main:
+            ep_data['yt_main'] = new_main
+            changed = True
+        if ep_data.get('yt_backups', []) != new_backups:
+            ep_data['yt_backups'] = new_backups
+            changed = True
+        if ep_data.get('yt_shorts', []) != new_shorts:
+            ep_data['yt_shorts'] = new_shorts
+            changed = True
+        if new_dur > 0 and ep_data.get('durationSeconds') != new_dur:
+            ep_data['durationSeconds'] = new_dur
+            changed = True
+
+        full_sets = [metas[v]['countries'] for v in full_vids if metas[v].get('countries')]
+        if full_sets:
+            union_full = set().union(*full_sets)
+            blocked = sorted(AUDIENCE_COUNTRIES - union_full)
+            if blocked:
+                blocked_set = set(blocked)
+                first_playable_len = 0
+                for s in new_shorts:
+                    m = metas.get(s)
+                    if m and m['len'] > 0 and (m['countries'] & blocked_set):
+                        first_playable_len = m['len']
+                        break
+                if first_playable_len <= 0:
+                    for s in new_shorts:
+                        m = metas.get(s)
+                        if m and m['len'] > 0:
+                            first_playable_len = m['len']
+                            break
+
+                if ep_data.get('blockedIn') != blocked:
+                    ep_data['blockedIn'] = blocked
+                    changed = True
+                if first_playable_len > 0 and ep_data.get('shortDurationSeconds') != first_playable_len:
+                    ep_data['shortDurationSeconds'] = first_playable_len
+                    changed = True
+            else:
+                if 'blockedIn' in ep_data:
+                    ep_data.pop('blockedIn', None)
+                    changed = True
+                if 'shortDurationSeconds' in ep_data:
+                    ep_data.pop('shortDurationSeconds', None)
+                    changed = True
+    elif clip_vids:
+        clip_vids.sort(key=lambda v: get_video_rank_key(metas[v]), reverse=True)
+        new_main = clip_vids[0]
+        new_shorts = clip_vids[1:]
+        new_dur = metas[new_main]['len']
+
+        if ep_data.get('yt_main') != new_main:
+            ep_data['yt_main'] = new_main
+            changed = True
+        if ep_data.get('yt_backups', []) != []:
+            ep_data['yt_backups'] = []
+            changed = True
+        if ep_data.get('yt_shorts', []) != new_shorts:
+            ep_data['yt_shorts'] = new_shorts
+            changed = True
+        if new_dur > 0 and ep_data.get('durationSeconds') != new_dur:
+            ep_data['durationSeconds'] = new_dur
+            changed = True
+        if 'blockedIn' in ep_data:
+            ep_data.pop('blockedIn', None)
+            changed = True
+        if 'shortDurationSeconds' in ep_data:
+            ep_data.pop('shortDurationSeconds', None)
+            changed = True
+
+    final_ids = [ep_data.get('yt_main')] + list(ep_data.get('yt_backups') or []) + list(ep_data.get('yt_shorts') or [])
+    new_video_meta = {}
+    for vid in final_ids:
+        if vid and vid in metas and not metas[vid].get('is_dead'):
+            entry = build_video_meta_entry(metas[vid], world_countries)
+            if entry:
+                new_video_meta[vid] = entry
+
+    if new_video_meta:
+        if ep_data.get('videoMeta') != new_video_meta:
+            ep_data['videoMeta'] = new_video_meta
+            changed = True
+    elif 'videoMeta' in ep_data:
+        ep_data.pop('videoMeta', None)
+        changed = True
+
+    return changed
+
+
+def refresh_regional_metadata(db, ep_nums=None, yt_cache=None):
+    """Normalize full vs clip tiers, blockedIn, shortDurationSeconds, and per-video videoMeta."""
     if ep_nums is None:
         all_nums = sorted([int(k) for k in db.keys() if k.isdigit()])
         if not all_nums:
             return 0
         max_ep = all_nums[-1]
-        target_set = set(range(max(1, max_ep - 34), max_ep + 1))
+        target_set = set(range(max(1, max_ep - 59), max_ep + 1))
         for k, val in db.items():
-            if k.isdigit() and val.get('blockedIn'):
+            if not k.isdigit():
+                continue
+            if val.get('blockedIn') or (val.get('durationSeconds') or 0) < FULL_EPISODE_MIN_SECS or val.get('videoMeta'):
                 target_set.add(int(k))
         ep_nums = sorted(target_set)
 
-    yt_cache = {}
+    if yt_cache is None:
+        yt_cache = {}
+    world_countries = set(KNOWN_YT_COUNTRIES)
     updated = 0
     for ep_num in ep_nums:
         ep_data = db.get(str(ep_num))
         if not ep_data:
             continue
-        full_vids = [ep_data.get('yt_main')] + list(ep_data.get('yt_backups') or [])
-        full_sets = []
-        for vid in full_vids:
-            meta = fetch_yt_region_meta(vid, yt_cache)
-            if meta and meta['countries']:
-                full_sets.append(meta['countries'])
-        if not full_sets:
-            continue
-
-        union_full = set().union(*full_sets)
-        blocked = sorted(AUDIENCE_COUNTRIES - union_full)
-        changed = False
-
-        if blocked:
-            blocked_set = set(blocked)
-            shorts = list(ep_data.get('yt_shorts') or [])
-            short_metas = [(s, fetch_yt_region_meta(s, yt_cache)) for s in shorts]
-
-            # Prefer clips playable in blocked audience countries (especially IN)
-            shorts_sorted = [
-                s for s, m in sorted(
-                    short_metas,
-                    key=lambda item: (
-                        0 if (item[1] and 'IN' in item[1]['countries']) else (1 if (item[1] and (item[1]['countries'] & blocked_set)) else 2),
-                        0 if item[1] and item[1]['len'] > 0 else 1,
-                    )
-                )
-            ]
-            if shorts_sorted != shorts:
-                ep_data['yt_shorts'] = shorts_sorted
-                changed = True
-
-            first_playable_len = 0
-            for s in shorts_sorted:
-                m = yt_cache.get(s)
-                if m and m['len'] > 0 and (m['countries'] & blocked_set):
-                    first_playable_len = m['len']
-                    break
-            if first_playable_len <= 0 and short_metas:
-                for _, m in short_metas:
-                    if m and m['len'] > 0:
-                        first_playable_len = m['len']
-                        break
-
-            if ep_data.get('blockedIn') != blocked:
-                ep_data['blockedIn'] = blocked
-                changed = True
-            if first_playable_len > 0 and ep_data.get('shortDurationSeconds') != first_playable_len:
-                ep_data['shortDurationSeconds'] = first_playable_len
-                changed = True
-        else:
-            if 'blockedIn' in ep_data:
-                ep_data.pop('blockedIn', None)
-                changed = True
-            if 'shortDurationSeconds' in ep_data:
-                ep_data.pop('shortDurationSeconds', None)
-                changed = True
-
-        if changed:
+        if normalize_episode_candidates(ep_data, yt_cache, world_countries):
             updated += 1
     return updated
 
 
 # ───────────────────────────── Upgrade Scan ─────────────────────────────
 
-def upgrade_existing_episodes(db, upgraded_details):
+def upgrade_existing_episodes(db, upgraded_details, rss_index=None, yt_cache=None):
     """Scan recent and weak episodes for better YouTube links."""
+    if yt_cache is None:
+        yt_cache = {}
     upgraded_count = 0
-    ep_nums = sorted([int(k) for k in db.keys()], reverse=True)
+    ep_nums = sorted([int(k) for k in db.keys() if k.isdigit()], reverse=True)
     max_ep = ep_nums[0] if ep_nums else 0
-    
+    world_countries = set(KNOWN_YT_COUNTRIES)
+
     for ep_num in ep_nums:
         ep_key = str(ep_num)
         ep_data = db[ep_key]
-        
+
         title = ep_data.get('title', '')
-        current_secs = ep_data.get('durationSeconds', 0)
-        current_mins = current_secs // 60 if current_secs else 0
-        current_vid = ep_data.get('yt_main', '')
-        
+        orig_secs = int(ep_data.get('durationSeconds') or 0)
+        orig_mins = orig_secs // 60 if orig_secs else 0
+        orig_vid = ep_data.get('yt_main', '')
+        current_secs = orig_secs
+        current_mins = orig_mins
+        current_vid = orig_vid
+
         is_recent = (ep_num > max_ep - 100)
         is_missing_date = not bool(ep_data.get('releaseDate', '').strip())
-        
-        # Only check episodes that are promos, too short, too long, recent, or missing releaseDate
-        if not (is_promo(title) or current_mins < 16 or current_mins > 55 or is_recent or is_missing_date):
+
+        if not (is_promo(title) or current_secs < FULL_EPISODE_MIN_SECS or current_mins > 55 or is_recent or is_missing_date):
             continue
-            
+
+        # First normalize existing candidates in case a full episode is already in yt_backups
+        pre_normalized = normalize_episode_candidates(ep_data, yt_cache, world_countries)
+        if pre_normalized:
+            current_vid = ep_data.get('yt_main', '')
+            current_secs = int(ep_data.get('durationSeconds') or 0)
+            current_mins = current_secs // 60 if current_secs else 0
+            if current_vid != orig_vid:
+                upgraded_count += 1
+
+        current_meta = fetch_yt_region_meta(current_vid, yt_cache) if current_vid else None
+        current_countries = (current_meta or {}).get('countries') or set()
+        current_is_full_world = current_secs >= FULL_EPISODE_MIN_SECS and 'IN' in current_countries
+
+        # Skip expensive YouTube search for older recent episodes that already have a healthy IN+CA full video and clips
+        if (
+            current_is_full_world
+            and not is_promo(title)
+            and not is_missing_date
+            and ep_data.get('yt_shorts')
+            and (ep_num not in (rss_index or {}))
+            and ep_num < max_ep - 15
+        ):
+            if ep_data.get('yt_main') != orig_vid:
+                upgraded_details.append(f"Ep {ep_num} ({orig_mins}m -> {current_mins}m)")
+            continue
+
         print(f"Checking for better version for Ep {ep_num} (Currently: {current_mins}m)...")
-        result = find_episode(ep_num, require_full=False)
+        result = find_episode(ep_num, require_full=False, rss_index=rss_index, yt_cache=yt_cache)
         if not result:
-            print(f"  [KEPT] No better version found.")
+            if ep_data.get('yt_main') != orig_vid:
+                upgraded_details.append(f"Ep {ep_num} ({orig_mins}m -> {current_mins}m)")
+            print("  [KEPT] No better version found.")
             continue
-            
+
         new_vid = result['vid_id']
         new_title = result['title']
-        new_mins = get_minutes(result['duration_str'])
+        new_secs = int(result['duration_secs'] or 0)
+        new_mins = new_secs // 60
         new_channel = result['channel']
-        
+        new_countries = result.get('countries') or set()
+
         old_is_promo = is_promo(title)
         new_is_promo = is_promo(new_title)
-        old_is_geoblocked = is_geoblocked_title(title)
-        new_is_geoblocked = is_geoblocked_title(new_title)
-        
+
+        old_score = get_video_score(
+            current_secs,
+            (current_meta or {}).get('author') or 'taarak mehta ka ooltah chashmah',
+            title,
+            current_countries,
+        )
+        new_score = get_video_score(new_secs, new_channel, new_title, new_countries)
+
         should_upgrade = False
-        
         if old_is_promo and not new_is_promo:
             should_upgrade = True
         elif not old_is_promo and new_is_promo:
             should_upgrade = False
-        elif old_is_geoblocked and not new_is_geoblocked and new_mins >= 18:
+        elif current_secs < FULL_EPISODE_MIN_SECS and new_secs >= FULL_EPISODE_MIN_SECS:
+            # Always upgrade a short clip to an official full episode (even if title ends with "| New Episode")
             should_upgrade = True
-        elif not old_is_geoblocked and new_is_geoblocked:
-            should_upgrade = False
-        elif current_mins < 15 and new_mins >= 15:
-            # Always upgrade a short clip to an official full episode
-            should_upgrade = True
-        else:
-            # Baseline estimate for existing video (assuming standard official channel baseline)
-            existing_c_score = 80
-            existing_full = 1000 if current_mins >= 15 else 0
-            existing_double = 1000 if current_mins >= 35 else 0
-            existing_penalty = -5000 if is_compilation(title) else 0
-            old_score_estimate = existing_full + existing_double + existing_penalty + existing_c_score * 10 + current_mins
-            new_score = get_video_score(new_mins, new_channel, new_title)
-            # Only upgrade if the new video is significantly superior (e.g. replacing a short/clip with a full episode)
-            if new_score >= old_score_estimate + 300 and new_vid != current_vid:
+        elif new_vid != current_vid and new_secs >= FULL_EPISODE_MIN_SECS:
+            # Upgrade full -> better full only when India availability improves or score gain is material
+            gains_india = ('IN' not in current_countries) and ('IN' in new_countries)
+            loses_india = ('IN' in current_countries) and ('IN' not in new_countries)
+            if gains_india:
                 should_upgrade = True
-        
+            elif not loses_india and new_score >= old_score + 1500:
+                should_upgrade = True
+
+        # Merge newly found full videos and clips into the episode's pools cleanly
+        existing_backups = list(ep_data.get('yt_backups') or [])
+        existing_shorts = list(ep_data.get('yt_shorts') or [])
+        added_links = False
+
+        for fid in result.get('full_ids') or []:
+            if fid and fid != current_vid and fid not in existing_backups:
+                existing_backups.append(fid)
+                added_links = True
+        for sid in result.get('short_ids') or []:
+            if sid and sid != current_vid and sid not in existing_shorts:
+                existing_shorts.append(sid)
+                added_links = True
+
         if should_upgrade:
             print(f"  [UPGRADED] Ep {ep_num}: {new_title} ({result['duration_str']})")
-            # Preserve old main as a backup if it wasn't a promo and isn't already stored
             if current_vid and current_vid != new_vid and not old_is_promo:
-                backups = ep_data.get('yt_backups', [])
-                if current_vid not in backups:
-                    backups.append(current_vid)
-                ep_data['yt_backups'] = backups
+                if current_secs >= FULL_EPISODE_MIN_SECS:
+                    if current_vid not in existing_backups:
+                        existing_backups.append(current_vid)
+                else:
+                    if current_vid not in existing_shorts:
+                        existing_shorts.insert(0, current_vid)
 
             ep_data['yt_main'] = new_vid
-            # Preserve official SonyLIV title; only update title if missing or sourced from YouTube
+            ep_data['yt_backups'] = [b for b in existing_backups if b != new_vid]
+            ep_data['yt_shorts'] = [s for s in existing_shorts if s != new_vid]
             can_update_title = ep_data.get('titleSource') == 'yt' or not title or title == 'Taarak Mehta Ka Ooltah Chashmah'
             if new_title and can_update_title:
                 ep_data['title'] = clean_episode_title(new_title, ep_num)
                 ep_data['titleSource'] = 'yt'
-            ep_data['durationSeconds'] = result['duration_secs']
-            if result.get('date_str'):
-                ep_data['releaseDate'] = result['date_str']
-            elif is_missing_date:
-                ep_data['releaseDate'] = estimate_broadcast_date(ep_num, db)
+            ep_data['durationSeconds'] = new_secs
+            if is_missing_date:
+                ep_data['releaseDate'] = result.get('date_str') or estimate_broadcast_date(ep_num, db)
             ep_data['status'] = 'Found'
-            
-            # Add fallback/short if found
-            if result.get('fallback_id') and result['fallback_id'] != new_vid:
-                backups = ep_data.get('yt_backups', [])
-                if result['fallback_id'] not in backups:
-                    backups.insert(0, result['fallback_id'])
-                ep_data['yt_backups'] = backups
-            if result.get('short_id') and result['short_id'] != new_vid:
-                shorts = ep_data.get('yt_shorts', [])
-                if result['short_id'] not in shorts:
-                    shorts.insert(0, result['short_id'])
-                ep_data['yt_shorts'] = shorts
-                
+            normalize_episode_candidates(ep_data, yt_cache, world_countries)
+
             upgraded_count += 1
-            upgraded_details.append(f"Ep {ep_num} ({current_mins}m -> {new_mins}m)")
         else:
-            # Even if not upgrading main, preserve newly found alternate full links as fallbacks
-            updated = False
-            if new_vid != current_vid and new_mins >= 15 and not new_is_promo:
-                backups = ep_data.get('yt_backups', [])
-                if new_vid not in backups:
-                    backups.append(new_vid)
-                    ep_data['yt_backups'] = backups
-                    updated = True
-            if result.get('fallback_id') and result['fallback_id'] != current_vid:
-                backups = ep_data.get('yt_backups', [])
-                if result['fallback_id'] not in backups:
-                    backups.insert(0, result['fallback_id'])
-                    ep_data['yt_backups'] = backups
-                    updated = True
-            if result.get('short_id') and result['short_id'] != current_vid:
-                shorts = ep_data.get('yt_shorts', [])
-                if result['short_id'] not in shorts:
-                    shorts.insert(0, result['short_id'])
-                    ep_data['yt_shorts'] = shorts
-                    updated = True
-                    
+            updated = added_links
+            if added_links:
+                ep_data['yt_backups'] = existing_backups
+                ep_data['yt_shorts'] = existing_shorts
             if is_missing_date:
                 date_found = result.get('date_str') or estimate_broadcast_date(ep_num, db)
                 if date_found:
                     ep_data['releaseDate'] = date_found
                     updated = True
+            if normalize_episode_candidates(ep_data, yt_cache, world_countries):
+                updated = True
 
             if updated:
                 print(f"  [UPDATED FALLBACKS] Ep {ep_num}")
                 upgraded_count += 1
             else:
-                print(f"  [KEPT] Existing version is optimal.")
-    
+                print("  [KEPT] Existing version is optimal.")
+
+        final_vid = ep_data.get('yt_main', '')
+        final_mins = int(ep_data.get('durationSeconds') or 0) // 60
+        if final_vid != orig_vid:
+            upgraded_details.append(f"Ep {ep_num} ({orig_mins}m -> {final_mins}m)")
+
     return upgraded_count
 
 
@@ -602,12 +949,17 @@ def main():
         state = json.load(f)
 
     db = load_db()
-    
+    yt_cache = {}
+
+    print("Fetching official YouTube RSS feeds (channel & playlist feeds)...")
+    rss_index = build_rss_episode_index(yt_cache)
+    print(f"Indexed {sum(len(v) for v in rss_index.values())} RSS candidate(s) across {len(rss_index)} episode(s).")
+
     # Reconcile state with actual DB
     all_ep_nums = [int(k) for k in db.keys() if k.isdigit()]
     max_db_ep = max(all_ep_nums) if all_ep_nums else 0
     last_ep = state.get("last_episode", 4778)
-    
+
     if max_db_ep > 0 and max_db_ep != last_ep:
         print(f"Reconciling state: state.json says {last_ep}, but DB max is {max_db_ep}. Using {max_db_ep}.")
         last_ep = max_db_ep
@@ -616,27 +968,26 @@ def main():
     print(f"Checking for new TMKOC episodes after Ep {last_ep}...")
 
     # 1. Upgrade existing weak/promo/recent episodes
-    upgraded_count = upgrade_existing_episodes(db, upgraded_details)
-    
+    upgraded_count = upgrade_existing_episodes(db, upgraded_details, rss_index=rss_index, yt_cache=yt_cache)
+
     # 2. Find brand new episodes
     episodes_added = 0
     next_ep = last_ep + 1
+    world_countries = set(KNOWN_YT_COUNTRIES)
 
     while True:
         print(f"Searching for Episode {next_ep}...")
-        result = find_episode(next_ep, require_full=True)
+        result = find_episode(next_ep, require_full=True, rss_index=rss_index, yt_cache=yt_cache)
 
         if result:
             vid_id = result['vid_id']
             title = result['title']
             print(f"[FOUND] Ep {next_ep}: {title}")
 
-            backups = []
-            if result.get('fallback_id') and result['fallback_id'] != vid_id:
-                backups.append(result['fallback_id'])
-            shorts = []
-            if result.get('short_id') and result['short_id'] != vid_id:
-                shorts.append(result['short_id'])
+            full_ids = result.get('full_ids') or []
+            short_ids = result.get('short_ids') or []
+            backups = [v for v in full_ids if v != vid_id]
+            shorts = [v for v in short_ids if v != vid_id]
 
             db[str(next_ep)] = {
                 "epNumber": next_ep,
@@ -650,6 +1001,7 @@ def main():
                 "yt_shorts": shorts,
                 "status": "Found"
             }
+            normalize_episode_candidates(db[str(next_ep)], yt_cache, world_countries)
 
             added_details.append(f"Ep {next_ep}")
             last_ep = next_ep
@@ -660,7 +1012,7 @@ def main():
             break
 
     # 3. Refresh regional geo-restriction metadata for recent & geo-tagged episodes
-    geo_updated = refresh_regional_metadata(db)
+    geo_updated = refresh_regional_metadata(db, yt_cache=yt_cache)
     if geo_updated > 0:
         print(f"Updated regional geo-block metadata for {geo_updated} recent episode(s).")
 

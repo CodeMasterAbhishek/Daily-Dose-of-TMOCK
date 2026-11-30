@@ -6,7 +6,7 @@ import {
     getEffectiveDurationInfo,
     getWatchHistory,
     removeWatchHistoryItem
-} from './storage.js?v=61';
+} from './storage.js?v=63';
 import {
     attachImageFallbackHandler,
     escapeHTML,
@@ -14,7 +14,7 @@ import {
     getRelativeTime,
     parseDurationSeconds,
     showCustomToast
-} from './utils.js?v=61';
+} from './utils.js?v=63';
 
 let activeHistoryFilter = 'all';
 let activeHistoryQuery = '';
@@ -265,6 +265,12 @@ export function initHistoryView({ onBrowseEpisodes } = {}) {
     }
 
     window.addEventListener('tmkoc:history-updated', () => {
+        if (viewEl.style.display !== 'none') {
+            renderWatchHistoryView();
+        }
+    });
+
+    window.addEventListener('tmkoc:region-updated', () => {
         if (viewEl.style.display !== 'none') {
             renderWatchHistoryView();
         }

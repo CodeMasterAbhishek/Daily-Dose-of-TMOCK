@@ -86,8 +86,8 @@ def check_video_playability(vid_id):
         payload = json.dumps({
             "context": {
                 "client": {
-                    "clientName": "ANDROID",
-                    "clientVersion": "19.09.37",
+                    "clientName": "WEB",
+                    "clientVersion": "2.20240101.00.00",
                     "hl": "en",
                     "gl": "IN"
                 }
@@ -99,7 +99,7 @@ def check_video_playability(vid_id):
             data=payload,
             headers={
                 "Content-Type": "application/json",
-                "User-Agent": "com.google.android.youtube/19.09.37"
+                "Accept": "application/json"
             }
         )
         with urllib.request.urlopen(req, timeout=10) as resp:
@@ -107,7 +107,12 @@ def check_video_playability(vid_id):
             playability = data.get("playabilityStatus", {})
             status = playability.get("status", "")
             reason = str(playability.get("reason", "")).lower()
+            mf = data.get("microformat", {}).get("playerMicroformatRenderer", {})
+            available_countries = mf.get("availableCountries") or []
             if status == "OK":
+                return "OK"
+            if available_countries:
+                # Geo-restricted videos are still playable in other regions (e.g. Canada); never delete them as dead.
                 return "OK"
             if status in ("ERROR", "UNPLAYABLE"):
                 return "DEAD"
