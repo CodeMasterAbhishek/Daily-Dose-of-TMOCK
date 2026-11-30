@@ -1,3 +1,24 @@
+## 🔄 Sync Report: 30 Nov 2026 (17:44 UTC)
+
+### 📊 Insights & Summary
+- **New Episodes Added:** 1 (Latest: Ep 4881)
+- **Links Upgraded:** 3 (Replaced promos or dead links with full episodes)
+
+### ✨ New Episodes
+- Ep 4881
+
+### 📈 Upgrades (3)
+<details>
+<summary>Click to view all upgraded episodes</summary>
+
+- **Ep 1492**: 20m ➡️ 20m
+- **Ep 1420**: 20m ➡️ 20m
+- **Ep 573**: 19m ➡️ 19m
+
+</details>
+
+---
+
 ## 🔄 Sync Report: 30 Nov 2026 (04:53 UTC)
 
 ### 📊 Insights & Summary
