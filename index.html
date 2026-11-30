@@ -29,8 +29,8 @@
     <!-- CSS -->
     <link rel="stylesheet" href="css/variables.css?v=1.0.3">
     <link rel="stylesheet" href="css/layout.css?v=1.0.5">
-    <link rel="stylesheet" href="css/style.css?v=1.0.29">
-    <link rel="stylesheet" href="css/fan-dashboard.css?v=1.0.14">
+    <link rel="stylesheet" href="css/style.css?v=1.0.30">
+    <link rel="stylesheet" href="css/fan-dashboard.css?v=1.0.17">
 </head>
 <body>
 
@@ -117,6 +117,17 @@
 
         <!-- Home Feed Continue Watching Shelf -->
         <section id="continue-watching-strip" class="continue-strip" style="display: none;" aria-label="Continue Watching"></section>
+
+        <!-- Home Feed Episode Range Strip -->
+        <section id="ep-range-strip" class="ep-range-strip" style="display: none;" aria-label="Filter episodes by range">
+            <button type="button" id="ep-range-prev" class="ep-range-scroll-btn ep-range-scroll-btn--prev" aria-label="Scroll episode ranges left">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"></polyline></svg>
+            </button>
+            <div id="ep-range-track" class="ep-range-track" role="tablist" aria-label="Episode number ranges"></div>
+            <button type="button" id="ep-range-next" class="ep-range-scroll-btn ep-range-scroll-btn--next" aria-label="Scroll episode ranges right">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"></polyline></svg>
+            </button>
+        </section>
 
         <!-- Dedicated YouTube Playlist Style View for Storylines -->
         <section id="storyline-playlist-view" class="yt-playlist-view" style="display: none;" aria-label="Storyline Arc Playlist">
@@ -540,55 +551,37 @@
                 <div id="liked-list"></div>
             </div>
 
-            <!-- Tab 3: Stats & Superfan Badge -->
+                    <!-- Tab 3: Stats & Superfan Badge -->
             <div id="profile-tab-stats" class="profile-tab-panel" role="tabpanel" aria-labelledby="tab-btn-stats" style="display: none;">
                 <div class="profile-stats-grid">
-                    <!-- Quick Stats -->
-                    <div class="sidebar-section dash-animate">
-                        <div class="sidebar-section__header">
-                            <span class="sidebar-section__title" style="display: flex; align-items: center; gap: 8px;">Quick Stats</span>
+                    <!-- Watch Breakdown -->
+                    <div class="profile-stats-col dash-animate">
+                        <div class="profile-section-head">
+                            <h3 class="profile-section-title">Watch Breakdown</h3>
                         </div>
                         <div class="quick-stats-list">
                             <div class="qs-row">
-                                <div class="qs-row__left">
-                                    <div class="qs-row__icon" style="font-size: 18px; background: transparent; display: flex; align-items: center; justify-content: center;">📺</div>
-                                    <span class="qs-row__label">Full Episodes</span>
-                                </div>
+                                <span class="qs-row__label">Full Episodes</span>
                                 <span id="qs-episodes" class="qs-row__value">0</span>
                             </div>
                             <div class="qs-row">
-                                <div class="qs-row__left">
-                                    <div class="qs-row__icon" style="font-size: 18px; background: transparent; display: flex; align-items: center; justify-content: center;">🎬</div>
-                                    <span class="qs-row__label">Completed Clips</span>
-                                </div>
+                                <span class="qs-row__label">Completed Clips</span>
                                 <span id="qs-shorts" class="qs-row__value">0</span>
                             </div>
                             <div class="qs-row">
-                                <div class="qs-row__left">
-                                    <div class="qs-row__icon" style="font-size: 18px; background: transparent; display: flex; align-items: center; justify-content: center;">🎞️</div>
-                                    <span class="qs-row__label">Unique Started</span>
-                                </div>
+                                <span class="qs-row__label">Unique Started</span>
                                 <span id="qs-unique" class="qs-row__value">0</span>
                             </div>
                             <div class="qs-row">
-                                <div class="qs-row__left">
-                                    <div class="qs-row__icon" style="font-size: 18px; background: transparent; display: flex; align-items: center; justify-content: center;">⏱️</div>
-                                    <span class="qs-row__label">Total Watch Time</span>
-                                </div>
+                                <span class="qs-row__label">Total Watch Time</span>
                                 <span id="qs-watch-time" class="qs-row__value">0 hrs</span>
                             </div>
                             <div class="qs-row">
-                                <div class="qs-row__left">
-                                    <div class="qs-row__icon" style="font-size: 18px; background: transparent; display: flex; align-items: center; justify-content: center;">🔥</div>
-                                    <span class="qs-row__label">Current Streak</span>
-                                </div>
+                                <span class="qs-row__label">Current Streak</span>
                                 <span id="qs-streak" class="qs-row__value">0 days</span>
                             </div>
                             <div class="qs-row">
-                                <div class="qs-row__left">
-                                    <div class="qs-row__icon" style="font-size: 18px; background: transparent; display: flex; align-items: center; justify-content: center;">⭐</div>
-                                    <span class="qs-row__label">Fan Level</span>
-                                </div>
+                                <span class="qs-row__label">Fan Level</span>
                                 <span id="qs-level" class="qs-row__value">Gokuldham Resident</span>
                             </div>
                         </div>
@@ -604,20 +597,19 @@
                     </div>
 
                     <!-- Superfan Status Card -->
-                    <div class="sidebar-section dash-animate fan-portability-card">
-                        <div class="sidebar-section__header">
-                            <span class="sidebar-section__title" style="display: flex; align-items: center; gap: 8px;">
-                                🏅 Superfan Status Card
-                            </span>
+                    <div class="profile-stats-col profile-stats-col--aside dash-animate fan-portability-card">
+                        <div class="profile-section-head">
+                            <h3 class="profile-section-title">Superfan Status Card</h3>
                         </div>
                         <div class="fan-cert-box">
-                            <p class="fan-cert-desc">Download your personalized Gokuldham certificate (1080×1920 PNG) for WhatsApp Status &amp; Instagram Stories.</p>
+                            <p class="fan-cert-desc">Export your personalized Gokuldham watch summary as a crisp 1080×1920 certificate for WhatsApp Status or Instagram Stories.</p>
+                            <p class="fan-cert-meta">Includes your character avatar, fan level, total episodes, watch hours, and streak.</p>
                             <div class="fan-cert-actions">
-                                <button type="button" id="download-fan-card-btn" class="fan-card-primary-btn">
+                                <button type="button" id="download-fan-card-btn" class="ig-action-btn ig-action-btn--primary">
                                     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
-                                    Download Status Card
+                                    Download PNG
                                 </button>
-                                <button type="button" id="preview-fan-card-btn" class="fan-card-secondary-btn" title="Preview certificate before downloading">Preview</button>
+                                <button type="button" id="preview-fan-card-btn" class="ig-action-btn ig-action-btn--secondary" title="Preview certificate before downloading">Preview</button>
                             </div>
                         </div>
                     </div>
@@ -958,6 +950,6 @@
     </div>
 
     <!-- Scripts -->
-    <script type="module" src="js/app.js?v=59"></script>
+    <script type="module" src="js/app.js?v=62"></script>
 </body>
 </html>

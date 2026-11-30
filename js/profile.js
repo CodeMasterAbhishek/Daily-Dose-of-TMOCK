@@ -10,7 +10,7 @@ import {
     saveUserAvatarToCloud,
     setEpisodeReaction,
     syncUserToCloud
-} from './supabase.js?v=59';
+} from './supabase.js?v=61';
 import {
     getAvatarInfo,
     getSelectedAvatarId,
@@ -18,14 +18,14 @@ import {
     renderAvatarBadgeHTML,
     renderAvatarPickerHTML,
     setSelectedAvatarId
-} from './avatars.js?v=59';
-import { downloadFanCardPNG, generateFanCardCanvas } from './fan-card.js?v=59';
-import { refreshOwnCommentAvatars, updateComposerIdentity } from './comments.js?v=59';
+} from './avatars.js?v=61';
+import { downloadFanCardPNG, generateFanCardCanvas } from './fan-card.js?v=61';
+import { refreshOwnCommentAvatars, updateComposerIdentity } from './comments.js?v=61';
 import {
     openDeletePlaylistModal,
     openPlaylistFormModal,
     openSaveToPlaylistModal
-} from './playlists-ui.js?v=59';
+} from './playlists-ui.js?v=61';
 import {
     deleteMoment,
     getArticleById,
@@ -52,7 +52,7 @@ import {
     STORAGE_HANDLE,
     toggleEpisodeInPlaylist,
     toggleSaveEpisode
-} from './storage.js?v=59';
+} from './storage.js?v=61';
 import {
     attachImageFallbackHandler,
     escapeHTML,
@@ -61,7 +61,7 @@ import {
     getRelativeTime,
     parseDurationSeconds,
     showCustomToast
-} from './utils.js?v=59';
+} from './utils.js?v=61';
 
 let isWatchViewOpenFn = () => false;
 let profileHooks = {};
@@ -552,58 +552,63 @@ let playlistEpSearchQuery = '';
 function createLibraryCardHTML(entry, kind) {
     const cfg = LIBRARY_TAB_CONFIG[kind];
     const { id, article, durationSecs, completed, isShortCompleted } = entry;
-    const epSecs = parseDurationSeconds(article.durationText, 1260);
+    const durInfo = getEffectiveDurationInfo(article);
+    const epSecs = durInfo.secs || parseDurationSeconds(article.durationText, 1260);
     const progressPct = completed
         ? 100
         : (durationSecs > 0 ? Math.min(100, Math.round((durationSecs / Math.max(1, epSecs)) * 100)) : 0);
 
-    const statusBadge = completed
-        ? '<span class="history-status history-status--done">✓ Watched</span>'
-        : isShortCompleted
-            ? '<span class="history-status history-status--clip">Clip Watched</span>'
-            : durationSecs > 10
-                ? `<span class="history-status history-status--progress">Paused at ${formatTimestampShort(durationSecs)}</span>`
-                : `<span class="history-status">${escapeHTML(cfg.emptyStatus)}</span>`;
+    let statusText = cfg.emptyStatus;
+    let statusClass = '';
+    if (completed) {
+        statusText = '✓ Watched';
+        statusClass = 'media-row__status--done';
+    } else if (isShortCompleted) {
+        statusText = '✓ Clip Watched';
+        statusClass = 'media-row__status--clip';
+    } else if (durationSecs >= 1) {
+        statusText = `Paused at ${formatTimestampShort(durationSecs)}`;
+        statusClass = 'media-row__status--progress';
+    }
 
-    const playLabel = durationSecs > 10 && !completed
-        ? `Resume (${formatTimestampShort(durationSecs)})`
+    const playLabel = durationSecs >= 1 && !completed
+        ? `Resume ${formatTimestampShort(durationSecs)}`
         : completed
             ? 'Watch Again'
-            : 'Watch Now';
+            : 'Watch';
 
     const safeId = escapeHTML(id);
     const epHref = `?ep=${encodeURIComponent(article.epNumber)}`;
-    const durInfo = getEffectiveDurationInfo(article);
     const badgeLabel = durInfo.isClip ? `${escapeHTML(durInfo.timeText)} (CLIP)` : escapeHTML(durInfo.timeText || '21:45');
 
     return `
-        <article class="history-card" data-lib-id="${safeId}" data-lib-kind="${kind}">
-            <a href="${epHref}" class="history-card__thumb-wrap" data-lib-play="${safeId}">
-                <img src="${escapeHTML(article.image)}" alt="${escapeHTML(article.title)}" loading="lazy" class="history-card__thumb">
-                <span class="history-card__play-overlay" aria-hidden="true">
-                    <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+        <article class="media-row" data-lib-id="${safeId}" data-lib-kind="${kind}">
+            <a href="${epHref}" class="media-row__thumb-wrap" data-lib-play="${safeId}">
+                <img src="${escapeHTML(article.image)}" alt="${escapeHTML(article.title)}" loading="lazy" class="media-row__thumb">
+                <span class="media-row__play-overlay" aria-hidden="true">
+                    <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
                 </span>
                 <span class="card-duration-badge">${badgeLabel}</span>
                 ${progressPct > 0 ? `<div class="card-progress-container"><div class="card-progress-bar" style="width: ${progressPct}%;"></div></div>` : ''}
             </a>
-            <div class="history-card__body">
-                <div class="history-card__top">
-                    <span class="history-card__ep">${escapeHTML(cfg.metaText(entry))}</span>
-                    <button type="button" class="history-remove-btn profile-card-pl-btn" data-lib-playlist="${safeId}" title="Add EP ${article.epNumber} to a playlist" aria-label="Add Episode ${article.epNumber} to playlist">+ Playlist</button>
-                </div>
-                <h3 class="history-card__title">
+            <div class="media-row__body">
+                <h3 class="media-row__title">
                     <a href="${epHref}" data-lib-play="${safeId}">${escapeHTML(article.title)}</a>
                 </h3>
-                <div class="history-card__meta">
-                    ${statusBadge}
+                <div class="media-row__meta">
+                    <span>${escapeHTML(cfg.metaText(entry))}</span>
+                    <span aria-hidden="true">·</span>
+                    <span class="media-row__status ${statusClass}">${escapeHTML(statusText)}</span>
                 </div>
-                <div class="history-card__actions">
-                    <button type="button" class="history-play-btn" data-lib-play="${safeId}">
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
-                        ${escapeHTML(playLabel)}
-                    </button>
-                    <button type="button" class="history-restart-btn profile-lib-remove-btn" data-lib-remove="${safeId}" data-lib-kind="${kind}" title="${escapeHTML(cfg.removeTitle)}">${escapeHTML(cfg.removeLabel)}</button>
-                </div>
+                ${article.description ? `<p class="media-row__desc">${escapeHTML(article.description)}</p>` : ''}
+            </div>
+            <div class="media-row__actions">
+                <button type="button" class="media-row__btn media-row__btn--play" data-lib-play="${safeId}">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
+                    ${escapeHTML(playLabel)}
+                </button>
+                <button type="button" class="media-row__btn media-row__btn--ghost" data-lib-playlist="${safeId}" title="Add EP ${article.epNumber} to a playlist" aria-label="Add Episode ${article.epNumber} to playlist">+ Playlist</button>
+                <button type="button" class="media-row__btn media-row__btn--ghost profile-lib-remove-btn" data-lib-remove="${safeId}" data-lib-kind="${kind}" title="${escapeHTML(cfg.removeTitle)}">${escapeHTML(cfg.removeLabel)}</button>
             </div>
         </article>
     `;
@@ -671,7 +676,7 @@ function renderLibraryTab(kind) {
         return entries.length;
     }
 
-    listEl.innerHTML = `<div class="history-grid">${filtered.map((entry) => createLibraryCardHTML(entry, kind)).join('')}</div>`;
+    listEl.innerHTML = `<div class="media-list">${filtered.map((entry) => createLibraryCardHTML(entry, kind)).join('')}</div>`;
     return entries.length;
 }
 
@@ -768,7 +773,7 @@ function renderPlaylistDetailHTML(pl) {
             <div class="playlist-detail-top">
                 <button type="button" class="ig-action-btn ig-action-btn--secondary" data-pl-back="true">← All Playlists</button>
                 <div class="playlist-detail-actions">
-                    <button type="button" class="history-play-btn" data-pl-play="${safeId}" ${pl.episodeCount === 0 ? 'disabled' : ''}>
+                    <button type="button" class="ig-action-btn ig-action-btn--primary" data-pl-play="${safeId}" ${pl.episodeCount === 0 ? 'disabled' : ''}>
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
                         Play All
                     </button>
@@ -811,29 +816,29 @@ function createPlaylistCardHTML(pl) {
     }
 
     return `
-        <article class="history-card playlist-card" data-playlist-card-id="${safeId}">
-            <button type="button" class="history-card__thumb-wrap playlist-card__cover-btn" data-pl-open="${safeId}" aria-label="Open playlist ${escapeHTML(pl.name)}">
+        <article class="playlist-tile" data-playlist-card-id="${safeId}">
+            <button type="button" class="playlist-tile__thumb-wrap playlist-card__cover-btn" data-pl-open="${safeId}" aria-label="Open playlist ${escapeHTML(pl.name)}">
                 ${coverHTML}
                 <span class="card-duration-badge">${escapeHTML(countLabel)}</span>
             </button>
-            <div class="history-card__body">
-                <div class="history-card__top">
-                    <span class="history-card__ep">Playlist • ${escapeHTML(getRelativeTime(pl.updatedAt || pl.createdAt))}</span>
+            <div class="playlist-tile__body">
+                <div class="playlist-tile__head">
+                    <h3 class="playlist-tile__title">
+                        <button type="button" class="playlist-card__title-btn" data-pl-open="${safeId}">${escapeHTML(pl.name)}</button>
+                    </h3>
                     <div class="playlist-card__mini-actions">
                         <button type="button" class="pl-mini-icon-btn" data-pl-edit="${safeId}" title="Rename playlist" aria-label="Rename ${escapeHTML(pl.name)}">✎</button>
                         <button type="button" class="pl-mini-icon-btn pl-mini-icon-btn--danger" data-pl-delete="${safeId}" title="Delete playlist" aria-label="Delete ${escapeHTML(pl.name)}">✕</button>
                     </div>
                 </div>
-                <h3 class="history-card__title">
-                    <button type="button" class="playlist-card__title-btn" data-pl-open="${safeId}">${escapeHTML(pl.name)}</button>
-                </h3>
+                <div class="playlist-tile__meta">Updated ${escapeHTML(getRelativeTime(pl.updatedAt || pl.createdAt))}</div>
                 ${pl.description ? `<p class="playlist-card__desc">${escapeHTML(pl.description)}</p>` : ''}
-                <div class="history-card__actions">
-                    <button type="button" class="history-play-btn" data-pl-play="${safeId}" ${pl.episodeCount === 0 ? 'disabled' : ''}>
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
-                        Play All
+                <div class="playlist-tile__actions">
+                    <button type="button" class="media-row__btn media-row__btn--play" data-pl-play="${safeId}" ${pl.episodeCount === 0 ? 'disabled' : ''}>
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
+                        Play all
                     </button>
-                    <button type="button" class="history-restart-btn" data-pl-open="${safeId}">Manage</button>
+                    <button type="button" class="media-row__btn media-row__btn--ghost" data-pl-open="${safeId}">Manage</button>
                 </div>
             </div>
         </article>
@@ -890,7 +895,7 @@ function renderPlaylistsTab() {
         return;
     }
 
-    contentEl.innerHTML = `<div class="history-grid playlist-grid">${playlists.map(createPlaylistCardHTML).join('')}</div>`;
+    contentEl.innerHTML = `<div class="playlist-grid">${playlists.map(createPlaylistCardHTML).join('')}</div>`;
 }
 
 let activeMomentsQuery = '';
@@ -902,29 +907,33 @@ function createMomentCardHTML(moment) {
     const epHref = `?ep=${encodeURIComponent(article.epNumber)}&t=${seconds}`;
 
     return `
-        <article class="history-card moment-card" data-moment-id="${safeId}">
-            <a href="${epHref}" class="history-card__thumb-wrap" data-moment-play="${safeEpId}" data-moment-secs="${seconds}">
-                <img src="${escapeHTML(article.image)}" alt="${escapeHTML(article.title)}" loading="lazy" class="history-card__thumb">
-                <span class="history-card__play-overlay" aria-hidden="true">
-                    <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+        <article class="media-row moment-row" data-moment-id="${safeId}">
+            <a href="${epHref}" class="media-row__thumb-wrap" data-moment-play="${safeEpId}" data-moment-secs="${seconds}">
+                <img src="${escapeHTML(article.image)}" alt="${escapeHTML(article.title)}" loading="lazy" class="media-row__thumb">
+                <span class="media-row__play-overlay" aria-hidden="true">
+                    <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
                 </span>
-                <span class="card-duration-badge moment-ts-badge">⏱ ${escapeHTML(timeLabel)}</span>
+                <span class="card-duration-badge moment-ts-badge">${escapeHTML(timeLabel)}</span>
             </a>
-            <div class="history-card__body">
-                <div class="history-card__top">
-                    <span class="history-card__ep">EP ${article.epNumber} • ${escapeHTML(getRelativeTime(createdAt))}</span>
-                    <button type="button" class="history-remove-btn" data-moment-delete="${safeId}" title="Delete moment" aria-label="Delete moment at ${escapeHTML(timeLabel)}">✕</button>
-                </div>
-                <h3 class="history-card__title">
+            <div class="media-row__body">
+                <h3 class="media-row__title">
                     <a href="${epHref}" data-moment-play="${safeEpId}" data-moment-secs="${seconds}">${escapeHTML(article.title)}</a>
                 </h3>
-                ${note ? `<p class="moment-card__note">"${escapeHTML(note)}"</p>` : ''}
-                <div class="history-card__actions">
-                    <button type="button" class="history-play-btn" data-moment-play="${safeEpId}" data-moment-secs="${seconds}">
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
-                        Jump to ${escapeHTML(timeLabel)}
-                    </button>
+                <div class="media-row__meta">
+                    <span class="media-row__ep">EP ${article.epNumber}</span>
+                    <span aria-hidden="true">·</span>
+                    <span class="media-row__status media-row__status--progress">Bookmarked at ${escapeHTML(timeLabel)}</span>
+                    <span aria-hidden="true">·</span>
+                    <span>${escapeHTML(getRelativeTime(createdAt))}</span>
                 </div>
+                ${note ? `<p class="moment-card__note">"${escapeHTML(note)}"</p>` : ''}
+            </div>
+            <div class="media-row__actions">
+                <button type="button" class="media-row__btn media-row__btn--play" data-moment-play="${safeEpId}" data-moment-secs="${seconds}">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
+                    Jump to ${escapeHTML(timeLabel)}
+                </button>
+                <button type="button" class="media-row__icon-btn" data-moment-delete="${safeId}" title="Delete moment" aria-label="Delete moment at ${escapeHTML(timeLabel)}">✕</button>
             </div>
         </article>
     `;
@@ -985,7 +994,7 @@ function renderMomentsTab() {
         return moments.length;
     }
 
-    listEl.innerHTML = `<div class="history-grid moments-grid">${filtered.map(createMomentCardHTML).join('')}</div>`;
+    listEl.innerHTML = `<div class="media-list">${filtered.map(createMomentCardHTML).join('')}</div>`;
     return moments.length;
 }
 
@@ -1554,7 +1563,7 @@ export async function updateFanDashboard() {
         watchedCount,
         shortsCount,
         totalWatchSecs,
-        streakCount: streakStats.current || 0,
+        streakCount: streakStats.currentStreak || 0,
         levelTitle: level.title
     });
     refreshProfileLibraryUI();

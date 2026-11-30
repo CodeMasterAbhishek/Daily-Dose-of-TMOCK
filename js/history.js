@@ -6,7 +6,7 @@ import {
     getEffectiveDurationInfo,
     getWatchHistory,
     removeWatchHistoryItem
-} from './storage.js?v=59';
+} from './storage.js?v=61';
 import {
     attachImageFallbackHandler,
     escapeHTML,
@@ -14,65 +14,72 @@ import {
     getRelativeTime,
     parseDurationSeconds,
     showCustomToast
-} from './utils.js?v=59';
+} from './utils.js?v=61';
 
 let activeHistoryFilter = 'all';
 let activeHistoryQuery = '';
 
-function createHistoryCardHTML(entry) {
+function createHistoryRowHTML(entry) {
     const { id, article, durationSecs, completed, isShortCompleted, watchedAt } = entry;
-    const epSecs = parseDurationSeconds(article.durationText, 1260);
+    const durInfo = getEffectiveDurationInfo(article);
+    const epSecs = durInfo.secs || parseDurationSeconds(article.durationText, 1260);
     const progressPct = completed
         ? 100
         : (durationSecs > 0 ? Math.min(100, Math.round((durationSecs / Math.max(1, epSecs)) * 100)) : 0);
 
-    const statusBadge = completed
-        ? '<span class="history-status history-status--done">✓ Watched</span>'
-        : isShortCompleted
-            ? '<span class="history-status history-status--clip">Clip Watched</span>'
-            : durationSecs > 10
-                ? `<span class="history-status history-status--progress">Paused at ${formatTimestampShort(durationSecs)}</span>`
-                : '<span class="history-status">Opened</span>';
+    let statusText = 'Opened';
+    let statusClass = '';
+    if (completed) {
+        statusText = '✓ Watched';
+        statusClass = 'media-row__status--done';
+    } else if (isShortCompleted) {
+        statusText = '✓ Clip Watched';
+        statusClass = 'media-row__status--clip';
+    } else if (durationSecs >= 1) {
+        statusText = `Paused at ${formatTimestampShort(durationSecs)}`;
+        statusClass = 'media-row__status--progress';
+    }
 
-    const playLabel = durationSecs > 10 && !completed
-        ? `Resume (${formatTimestampShort(durationSecs)})`
+    const playLabel = durationSecs >= 1 && !completed
+        ? `Resume ${formatTimestampShort(durationSecs)}`
         : completed
             ? 'Watch Again'
-            : 'Watch Now';
+            : 'Watch';
 
     const safeId = escapeHTML(id);
     const epHref = `?ep=${encodeURIComponent(article.epNumber)}`;
-    const durInfo = getEffectiveDurationInfo(article);
     const badgeLabel = durInfo.isClip ? `${escapeHTML(durInfo.timeText)} (CLIP)` : escapeHTML(durInfo.timeText || '21:45');
 
     return `
-        <article class="history-card" data-history-id="${safeId}">
-            <a href="${epHref}" class="history-card__thumb-wrap" data-history-play="${safeId}">
-                <img src="${escapeHTML(article.image)}" alt="${escapeHTML(article.title)}" loading="lazy" class="history-card__thumb">
-                <span class="history-card__play-overlay" aria-hidden="true">
-                    <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+        <article class="media-row" data-history-id="${safeId}">
+            <a href="${epHref}" class="media-row__thumb-wrap" data-history-play="${safeId}">
+                <img src="${escapeHTML(article.image)}" alt="${escapeHTML(article.title)}" loading="lazy" class="media-row__thumb">
+                <span class="media-row__play-overlay" aria-hidden="true">
+                    <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
                 </span>
                 <span class="card-duration-badge">${badgeLabel}</span>
                 ${progressPct > 0 ? `<div class="card-progress-container"><div class="card-progress-bar" style="width: ${progressPct}%;"></div></div>` : ''}
             </a>
-            <div class="history-card__body">
-                <div class="history-card__top">
-                    <span class="history-card__ep">EP ${article.epNumber} • ${escapeHTML(getRelativeTime(watchedAt))}</span>
-                    <button type="button" class="history-remove-btn" data-history-remove="${safeId}" title="Remove from watch history" aria-label="Remove Episode ${article.epNumber} from watch history">✕</button>
-                </div>
-                <h3 class="history-card__title">
+            <div class="media-row__body">
+                <h3 class="media-row__title">
                     <a href="${epHref}" data-history-play="${safeId}">${escapeHTML(article.title)}</a>
                 </h3>
-                <div class="history-card__meta">
-                    ${statusBadge}
+                <div class="media-row__meta">
+                    <span class="media-row__ep">EP ${article.epNumber}</span>
+                    <span aria-hidden="true">·</span>
+                    <span class="media-row__status ${statusClass}">${escapeHTML(statusText)}</span>
+                    <span aria-hidden="true">·</span>
+                    <span>${escapeHTML(getRelativeTime(watchedAt))}</span>
                 </div>
-                <div class="history-card__actions">
-                    <button type="button" class="history-play-btn" data-history-play="${safeId}">
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
-                        ${escapeHTML(playLabel)}
-                    </button>
-                    ${durationSecs > 10 ? `<button type="button" class="history-restart-btn" data-history-restart="${safeId}" title="Watch from beginning">From Start</button>` : ''}
-                </div>
+                ${article.description ? `<p class="media-row__desc">${escapeHTML(article.description)}</p>` : ''}
+            </div>
+            <div class="media-row__actions">
+                <button type="button" class="media-row__btn media-row__btn--play" data-history-play="${safeId}">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
+                    ${escapeHTML(playLabel)}
+                </button>
+                ${durationSecs >= 1 ? `<button type="button" class="media-row__btn media-row__btn--ghost" data-history-restart="${safeId}" title="Watch from beginning">From start</button>` : ''}
+                <button type="button" class="media-row__icon-btn" data-history-remove="${safeId}" title="Remove from watch history" aria-label="Remove Episode ${article.epNumber} from watch history">✕</button>
             </div>
         </article>
     `;
@@ -130,7 +137,7 @@ export function renderWatchHistoryView() {
                 <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
                 <h4>Your watch history is empty</h4>
                 <p>Open any TMKOC episode to track progress and resume directly from here anytime.</p>
-                <button type="button" id="history-browse-btn" class="fan-card-primary-btn">Browse Episodes</button>
+                <button type="button" id="history-browse-btn" class="history-empty__cta">Browse Episodes</button>
             </div>
         `;
         return;
@@ -141,7 +148,7 @@ export function renderWatchHistoryView() {
         return;
     }
 
-    listEl.innerHTML = `<div class="history-grid">${filtered.map(createHistoryCardHTML).join('')}</div>`;
+    listEl.innerHTML = `<div class="media-list">${filtered.map(createHistoryRowHTML).join('')}</div>`;
 }
 
 export function initHistoryView({ onBrowseEpisodes } = {}) {

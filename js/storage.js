@@ -1,8 +1,8 @@
 /**
  * Client-side persistence, watch progress tracking, geo/availability cache, and master catalog state.
  */
-import { fetchKnownDeadLinks } from './supabase.js?v=59';
-import { formatTimestampShort, parseDurationSeconds } from './utils.js?v=59';
+import { fetchKnownDeadLinks } from './supabase.js?v=61';
+import { formatTimestampShort, parseDurationSeconds } from './utils.js?v=61';
 
 export const STORAGE_COUNTRY = 'tmkoc_user_country';
 

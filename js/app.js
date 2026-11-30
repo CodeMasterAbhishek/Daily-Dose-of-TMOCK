@@ -1,9 +1,9 @@
-import { fetchNewsData, fetchStorylines } from './api.js?v=59';
-import { refreshAllRenderedCards, renderArticles, renderStorylinesGrid } from './feed.js?v=59';
-import { initHistoryView, renderWatchHistoryView } from './history.js?v=59';
-import { initPlayer, playEpisodeByParam } from './player.js?v=59';
-import { initNamePromptModal, registerProfileHooks, updateFanDashboard } from './profile.js?v=59';
-import { openStorylineShare } from './share.js?v=59';
+import { fetchNewsData, fetchStorylines } from './api.js?v=61';
+import { refreshAllRenderedCards, renderArticles, renderStorylinesGrid } from './feed.js?v=61';
+import { initHistoryView, renderWatchHistoryView } from './history.js?v=61';
+import { initPlayer, playEpisodeByParam } from './player.js?v=61';
+import { initNamePromptModal, registerProfileHooks, updateFanDashboard } from './profile.js?v=61';
+import { openStorylineShare } from './share.js?v=61';
 import {
     getArticleByEpNumber,
     getCompletedWatchedList,
@@ -14,7 +14,7 @@ import {
     registerMasterArticles,
     registerMasterStorylines,
     toggleSaveEpisode
-} from './storage.js?v=59';
+} from './storage.js?v=61';
 import {
     attachImageFallbackHandler,
     EPISODE_FALLBACK_THUMB,
@@ -23,7 +23,7 @@ import {
     getRelativeTime,
     parseDurationSeconds,
     showCustomToast
-} from './utils.js?v=59';
+} from './utils.js?v=61';
 
 // Setup current year in footer
 const yearEl = document.getElementById('year');
@@ -70,6 +70,8 @@ if (themeToggle) {
 let allArticles = [];
 let allStorylines = [];
 let activeStorylineArc = null;
+let activeEpRange = null;
+let epRangeControlsBound = false;
 let searchQuery = '';
 let currentCategory = sessionStorage.getItem('currentCategory') || 'all';
 let currentSort = 'newest';
@@ -99,6 +101,7 @@ async function init() {
     initPlayer();
     const navigateHomeEpisodes = () => {
         activeStorylineArc = null;
+        activeEpRange = null;
         currentCategory = 'all';
         sessionStorage.setItem('currentCategory', 'all');
         switchTopView('episodes-view');
@@ -181,6 +184,10 @@ function getFilteredAndRankedArticles() {
     const filtered = allArticles.filter(article => {
         if (activeStorylineArc) {
             if (article.epNumber < activeStorylineArc.startEp || article.epNumber > activeStorylineArc.endEp) {
+                return false;
+            }
+        } else if (activeEpRange && currentCategory === 'all') {
+            if (article.epNumber < activeEpRange.start || article.epNumber > activeEpRange.end) {
                 return false;
             }
         }
@@ -546,6 +553,120 @@ function renderContinueWatchingStrip() {
     }
 }
 
+function computeEpisodeRangeBuckets(ascending) {
+    const bucketSet = new Set();
+    allArticles.forEach((art) => {
+        const ep = Number(art.epNumber);
+        if (Number.isFinite(ep) && ep > 0) {
+            bucketSet.add(Math.ceil(ep / 100));
+        }
+    });
+    const buckets = Array.from(bucketSet).sort((a, b) => ascending ? a - b : b - a);
+    return buckets.map((b) => ({
+        start: (b - 1) * 100 + 1,
+        end: b * 100
+    }));
+}
+
+function updateEpRangeScrollButtons() {
+    const strip = document.getElementById('ep-range-strip');
+    const track = document.getElementById('ep-range-track');
+    if (!strip || !track || strip.style.display === 'none') return;
+
+    const hasOverflow = track.scrollWidth > track.clientWidth + 4;
+    const atStart = track.scrollLeft <= 4;
+    const atEnd = track.scrollLeft + track.clientWidth >= track.scrollWidth - 4;
+    strip.classList.toggle('is-scrollable-left', hasOverflow && !atStart);
+    strip.classList.toggle('is-scrollable-right', hasOverflow && !atEnd);
+}
+
+function bindEpRangeControls(track, prevBtn, nextBtn) {
+    if (epRangeControlsBound) return;
+    epRangeControlsBound = true;
+
+    track.addEventListener('click', (e) => {
+        const pill = e.target.closest('.ep-range-pill');
+        if (!pill) return;
+
+        const startStr = pill.dataset.start;
+        const endStr = pill.dataset.end;
+        if (!startStr || !endStr) {
+            if (!activeEpRange) return;
+            activeEpRange = null;
+        } else {
+            const start = parseInt(startStr, 10);
+            const end = parseInt(endStr, 10);
+            const isSame = activeEpRange && activeEpRange.start === start && activeEpRange.end === end;
+            activeEpRange = isSame ? null : { start, end };
+        }
+
+        currentPage = 1;
+        stateVersion++;
+        renderPage(false);
+    });
+
+    const scrollByStep = (dir) => {
+        const step = Math.max(220, Math.round(track.clientWidth * 0.68));
+        track.scrollBy({ left: dir * step, behavior: 'smooth' });
+    };
+
+    if (prevBtn) prevBtn.addEventListener('click', () => scrollByStep(-1));
+    if (nextBtn) nextBtn.addEventListener('click', () => scrollByStep(1));
+    track.addEventListener('scroll', updateEpRangeScrollButtons, { passive: true });
+    window.addEventListener('resize', updateEpRangeScrollButtons, { passive: true });
+}
+
+function renderEpRangeStrip() {
+    const strip = document.getElementById('ep-range-strip');
+    const track = document.getElementById('ep-range-track');
+    if (!strip || !track) return;
+
+    const shouldShow = !activeStorylineArc && currentCategory === 'all' && allArticles.length > 0;
+    if (!shouldShow) {
+        strip.style.display = 'none';
+        return;
+    }
+
+    const prevBtn = document.getElementById('ep-range-prev');
+    const nextBtn = document.getElementById('ep-range-next');
+    bindEpRangeControls(track, prevBtn, nextBtn);
+
+    const ascending = currentSort === 'oldest';
+    const signature = `${allArticles.length}:${ascending ? 'asc' : 'desc'}`;
+    const orderChanged = track.dataset.signature !== signature;
+
+    if (orderChanged) {
+        const ranges = computeEpisodeRangeBuckets(ascending);
+        const pills = [`<button type="button" class="ep-range-pill" role="tab">All</button>`];
+        ranges.forEach(({ start, end }) => {
+            pills.push(
+                `<button type="button" class="ep-range-pill" role="tab" data-start="${start}" data-end="${end}">${start}-${end}</button>`
+            );
+        });
+        track.innerHTML = pills.join('');
+        track.dataset.signature = signature;
+    }
+
+    let activeEl = null;
+    track.querySelectorAll('.ep-range-pill').forEach((pill) => {
+        const start = pill.dataset.start ? parseInt(pill.dataset.start, 10) : null;
+        const end = pill.dataset.end ? parseInt(pill.dataset.end, 10) : null;
+        const isActive = start === null
+            ? !activeEpRange
+            : Boolean(activeEpRange && activeEpRange.start === start && activeEpRange.end === end);
+        pill.classList.toggle('is-active', isActive);
+        pill.setAttribute('aria-selected', isActive ? 'true' : 'false');
+        if (isActive) activeEl = pill;
+    });
+
+    strip.style.display = 'flex';
+
+    if (orderChanged && activeEl) {
+        activeEl.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
+    requestAnimationFrame(updateEpRangeScrollButtons);
+}
+
 function renderPage(append = false) {
     if (!append) {
         window.scrollTo(0, 0);
@@ -563,6 +684,7 @@ function renderPage(append = false) {
     // Dedicated YouTube Playlist View when an arc is active
     if (activeStorylineArc) {
         renderContinueWatchingStrip();
+        renderEpRangeStrip();
         renderStorylinePlaylistView(activeStorylineArc);
         return;
     } else {
@@ -571,6 +693,7 @@ function renderPage(append = false) {
 
     if (!append) {
         renderContinueWatchingStrip();
+        renderEpRangeStrip();
     }
 
     if (currentCategory === 'storylines') {
@@ -698,6 +821,8 @@ function switchTopView(targetId, activeNavBtn = null) {
         document.querySelectorAll('.chip').forEach(c => c.classList.remove('active'));
         if (activeNavBtn) activeNavBtn.classList.add('active');
         window.scrollTo({ top: 0, behavior: 'auto' });
+    } else {
+        requestAnimationFrame(updateEpRangeScrollButtons);
     }
 }
 
@@ -755,6 +880,7 @@ if (logoEl) {
         if (allChip) allChip.classList.add('active');
 
         activeStorylineArc = null;
+        activeEpRange = null;
         currentPage = 1;
         stateVersion++;
 
@@ -894,6 +1020,9 @@ filterChips.forEach(chip => {
 
         activeStorylineArc = null;
         currentCategory = chip.getAttribute('data-category');
+        if (currentCategory === 'all') {
+            activeEpRange = null;
+        }
         sessionStorage.setItem('currentCategory', currentCategory);
 
         currentPage = 1;
