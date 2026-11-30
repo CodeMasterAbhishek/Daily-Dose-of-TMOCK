@@ -1,8 +1,8 @@
 /**
  * Client-side persistence, watch progress tracking, geo/availability cache, and master catalog state.
  */
-import { fetchKnownDeadLinks } from './supabase.js?v=58';
-import { formatTimestampShort, parseDurationSeconds } from './utils.js?v=58';
+import { fetchKnownDeadLinks } from './supabase.js?v=59';
+import { formatTimestampShort, parseDurationSeconds } from './utils.js?v=59';
 
 export const STORAGE_COUNTRY = 'tmkoc_user_country';
 
@@ -807,7 +807,7 @@ export function deleteMoment(momentId) {
  */
 export function getContinueWatchingEpisodes(limit = 1) {
     return getWatchHistory()
-        .filter((entry) => !entry.completed && !entry.isShortCompleted && entry.durationSecs >= 10)
+        .filter((entry) => !entry.completed && !entry.isShortCompleted && entry.durationSecs >= 1)
         .slice(0, Math.max(1, limit));
 }
 

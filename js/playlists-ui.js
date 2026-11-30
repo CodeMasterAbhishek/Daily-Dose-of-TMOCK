@@ -14,8 +14,8 @@ import {
     toggleEpisodeInPlaylist,
     toggleSaveEpisode,
     updatePlaylist
-} from './storage.js?v=58';
-import { escapeHTML, showCustomToast } from './utils.js?v=58';
+} from './storage.js?v=59';
+import { escapeHTML, showCustomToast } from './utils.js?v=59';
 
 let activePickerEpisodeId = null;
 let playlistFormState = { mode: 'create', playlistId: null, onSaved: null };

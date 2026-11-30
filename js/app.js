@@ -1,9 +1,9 @@
-import { fetchNewsData, fetchStorylines } from './api.js?v=58';
-import { refreshAllRenderedCards, renderArticles, renderStorylinesGrid } from './feed.js?v=58';
-import { initHistoryView, renderWatchHistoryView } from './history.js?v=58';
-import { initPlayer, playEpisodeByParam } from './player.js?v=58';
-import { initNamePromptModal, registerProfileHooks, updateFanDashboard } from './profile.js?v=58';
-import { openStorylineShare } from './share.js?v=58';
+import { fetchNewsData, fetchStorylines } from './api.js?v=59';
+import { refreshAllRenderedCards, renderArticles, renderStorylinesGrid } from './feed.js?v=59';
+import { initHistoryView, renderWatchHistoryView } from './history.js?v=59';
+import { initPlayer, playEpisodeByParam } from './player.js?v=59';
+import { initNamePromptModal, registerProfileHooks, updateFanDashboard } from './profile.js?v=59';
+import { openStorylineShare } from './share.js?v=59';
 import {
     getArticleByEpNumber,
     getCompletedWatchedList,
@@ -13,9 +13,8 @@ import {
     isEpisodeSaved,
     registerMasterArticles,
     registerMasterStorylines,
-    removeWatchHistoryItem,
     toggleSaveEpisode
-} from './storage.js?v=58';
+} from './storage.js?v=59';
 import {
     attachImageFallbackHandler,
     EPISODE_FALLBACK_THUMB,
@@ -24,7 +23,7 @@ import {
     getRelativeTime,
     parseDurationSeconds,
     showCustomToast
-} from './utils.js?v=58';
+} from './utils.js?v=59';
 
 // Setup current year in footer
 const yearEl = document.getElementById('year');
@@ -442,12 +441,13 @@ window.playStorylineArc = function(arcId, startIndex = 0, shuffle = false) {
 };
 
 let continueStripBound = false;
+let continueStripDismissed = false;
 
 function renderContinueWatchingStrip() {
     const strip = document.getElementById('continue-watching-strip');
     if (!strip) return;
 
-    const shouldShow = currentCategory === 'all' && !searchQuery && !activeStorylineArc;
+    const shouldShow = currentCategory === 'all' && !searchQuery && !activeStorylineArc && !continueStripDismissed;
     const items = shouldShow ? getContinueWatchingEpisodes(1) : [];
     if (!shouldShow || items.length === 0) {
         strip.style.display = 'none';
@@ -477,7 +477,7 @@ function renderContinueWatchingStrip() {
                 const durationInfo = getEffectiveDurationInfo(art);
                 const totalSecs = (durationInfo && durationInfo.secs) || parseDurationSeconds(art.durationText, 1260);
                 const progressPct = totalSecs > 0
-                    ? Math.min(98, Math.max(2, Math.round((entry.durationSecs / totalSecs) * 100)))
+                    ? Math.min(98, Math.max(1, Math.round((entry.durationSecs / totalSecs) * 100)))
                     : 0;
                 const resumeText = formatTimestampShort(entry.durationSecs);
                 const totalText = durationInfo?.timeText || art.durationText || '';
@@ -505,7 +505,7 @@ function renderContinueWatchingStrip() {
                                     ${art.airDate ? `<span class="continue-card__dot" aria-hidden="true">•</span><span class="continue-card__date">${escapeHTML(art.airDate)}</span>` : ''}
                                     ${isSingle && watchedAgo ? `<span class="continue-card__dot" aria-hidden="true">•</span><span class="continue-card__ago">${escapeHTML(watchedAgo)}</span>` : ''}
                                 </div>
-                                <button type="button" class="continue-card__remove" data-continue-remove="${safeId}" title="Dismiss from Continue Watching" aria-label="Remove Episode ${art.epNumber} from Continue Watching">✕</button>
+                                <button type="button" class="continue-card__remove" data-continue-remove="${safeId}" title="Hide Continue Watching until refresh" aria-label="Close Continue Watching">✕</button>
                             </div>
                             <a href="${epHref}" class="continue-card__title" data-continue-play="${safeId}">${escapeHTML(art.title || `Episode ${art.epNumber}`)}</a>
                             ${isSingle && art.description ? `<p class="continue-card__desc">${escapeHTML(art.description)}</p>` : ''}
@@ -532,7 +532,8 @@ function renderContinueWatchingStrip() {
             if (removeBtn) {
                 e.preventDefault();
                 e.stopPropagation();
-                removeWatchHistoryItem(removeBtn.dataset.continueRemove);
+                continueStripDismissed = true;
+                renderContinueWatchingStrip();
                 return;
             }
             const playEl = e.target.closest('[data-continue-play]');
@@ -625,6 +626,10 @@ window.addEventListener('selectStorylineArc', (e) => {
     currentPage = 1;
     stateVersion++;
     renderPage(false);
+});
+
+window.addEventListener('tmkoc:watch-opened', () => {
+    continueStripDismissed = false;
 });
 
 window.addEventListener('tmkoc:history-updated', () => {

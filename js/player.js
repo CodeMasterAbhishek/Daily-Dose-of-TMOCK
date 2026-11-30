@@ -1,7 +1,7 @@
 /**
  * Watch view player, YouTube IFrame API lifecycle, background geo-probe pool, watch-time tracker, and recommendations.
  */
-import { reportDeadLinkToCloud } from './supabase.js?v=58';
+import { reportDeadLinkToCloud } from './supabase.js?v=59';
 import {
     clearCommentError,
     collapseCommentComposer,
@@ -11,12 +11,12 @@ import {
     updateCommentInsertTimestampLabel,
     updateCommentSubmitButtonState,
     updateComposerIdentity
-} from './comments.js?v=58';
-import { registerFeedHooks, refreshAllSavedButtons, updateCardElementStatus } from './feed.js?v=58';
-import { openSaveToPlaylistModal } from './playlists-ui.js?v=58';
-import { registerProfileWatchChecker, selectAndPersistAvatar, syncCurrentUserStats, updateFanDashboard } from './profile.js?v=58';
-import { initReactions, loadEpisodeReactions } from './reactions.js?v=58';
-import { initShare, resetShareModalState, updateShareTimestampLabel } from './share.js?v=58';
+} from './comments.js?v=59';
+import { registerFeedHooks, refreshAllSavedButtons, updateCardElementStatus } from './feed.js?v=59';
+import { openSaveToPlaylistModal } from './playlists-ui.js?v=59';
+import { registerProfileWatchChecker, selectAndPersistAvatar, syncCurrentUserStats, updateFanDashboard } from './profile.js?v=59';
+import { initReactions, loadEpisodeReactions } from './reactions.js?v=59';
+import { initShare, resetShareModalState, updateShareTimestampLabel } from './share.js?v=59';
 import {
     CLIP_DURATION_THRESHOLD_SECS,
     getArticleByEpNumber,
@@ -48,14 +48,14 @@ import {
     STORAGE_LAST_OPENED,
     STORAGE_TIMESTAMPS,
     toggleSaveEpisode
-} from './storage.js?v=58';
+} from './storage.js?v=59';
 import {
     attachImageFallbackHandler,
     escapeHTML,
     formatTimestampShort,
     parseDurationSeconds,
     showCustomToast
-} from './utils.js?v=58';
+} from './utils.js?v=59';
 
 const DEFAULT_PAGE_TITLE = document.title || 'Daily Dose of TMKOC | Taarak Mehta Ka Ooltah Chashmah';
 const PROBE_POOL_SIZE = 3;
@@ -621,7 +621,23 @@ function initIntersectionObserver() {
 
 // --- Watch Time & Completion Tracker ---
 
+function syncLivePlaybackTimestampBeforeFlush() {
+    if (!currentActiveEpId || !ytPlayer || typeof ytPlayer.getCurrentTime !== 'function') return;
+    try {
+        const state = typeof ytPlayer.getPlayerState === 'function' ? ytPlayer.getPlayerState() : -1;
+        if (state !== window.YT?.PlayerState?.PLAYING && state !== window.YT?.PlayerState?.PAUSED) return;
+        const liveSecs = Math.floor(Number(ytPlayer.getCurrentTime()) || 0);
+        if (liveSecs > 0) {
+            const timestamps = pendingTimestamps || getTimestamps();
+            timestamps[currentActiveEpId] = liveSecs;
+            pendingTimestamps = timestamps;
+            currentResumeSeconds = liveSecs;
+        }
+    } catch (e) {}
+}
+
 function flushWatchTracker() {
+    syncLivePlaybackTimestampBeforeFlush();
     if (pendingExactWatchSeconds !== null) {
         localStorage.setItem(STORAGE_EXACT_WATCH_SECONDS, pendingExactWatchSeconds.toString());
         pendingExactWatchSeconds = null;
@@ -1940,6 +1956,7 @@ function bindWatchViewControls() {
 
 export function openCleanPlayer(article, options = {}) {
     clearAutoplayCountdown();
+    stopActiveWatchTracker();
     playbackSessionId += 1;
     const activeSessionId = playbackSessionId;
 
@@ -1970,6 +1987,7 @@ export function openCleanPlayer(article, options = {}) {
     const initialSec = initialTimestamps[article.id] || 0;
     logActivity('watch', `Episode ${article.epNumber}`, initialSec);
     recordWatchHistory(article.id, { durationSecs: initialSec, touchTimestamp: true });
+    try { window.dispatchEvent(new CustomEvent('tmkoc:watch-opened', { detail: { id: article.id } })); } catch (e) {}
 
     ensureBackgroundAudioKeepAlive();
     bindWatchViewControls();
@@ -2313,6 +2331,7 @@ window.closeCleanPlayer = function(closeOptions = {}) {
         }
     }
 
+    stopActiveWatchTracker();
     const iframeEl = getCleanIframeElement();
     if (ytPlayer && iframeEl && iframeEl.tagName === 'IFRAME' && isMainPlayerReady && !lastPlayerHadEndTime) {
         try {
@@ -2337,10 +2356,7 @@ window.closeCleanPlayer = function(closeOptions = {}) {
     stopBackgroundAudioKeepAlive();
     syncUrlWithEpisode(null, false);
     resetPendingCommentsOnClose();
-    stopActiveWatchTracker();
-    if (!closeOptions.skipScrollRestore) {
-        try { window.dispatchEvent(new CustomEvent('tmkoc:history-updated')); } catch (e) {}
-    }
+    try { window.dispatchEvent(new CustomEvent('tmkoc:history-updated')); } catch (e) {}
     currentModalArticle = null;
     currentModalEpNum = null;
     currentActiveEpId = null;
@@ -2416,6 +2432,7 @@ export function initPlayer() {
     });
 
     window.addEventListener('beforeunload', flushWatchTracker);
+    window.addEventListener('pagehide', flushWatchTracker);
 
     window.addEventListener('popstate', () => {
         const params = new URLSearchParams(window.location.search);
