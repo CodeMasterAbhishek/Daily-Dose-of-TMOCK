@@ -1,9 +1,9 @@
-import { fetchNewsData, fetchStorylines } from './api.js?v=57';
-import { refreshAllRenderedCards, renderArticles, renderStorylinesGrid } from './feed.js?v=57';
-import { initHistoryView, renderWatchHistoryView } from './history.js?v=57';
-import { initPlayer, playEpisodeByParam } from './player.js?v=57';
-import { initNamePromptModal, registerProfileHooks, updateFanDashboard } from './profile.js?v=57';
-import { openStorylineShare } from './share.js?v=57';
+import { fetchNewsData, fetchStorylines } from './api.js?v=58';
+import { refreshAllRenderedCards, renderArticles, renderStorylinesGrid } from './feed.js?v=58';
+import { initHistoryView, renderWatchHistoryView } from './history.js?v=58';
+import { initPlayer, playEpisodeByParam } from './player.js?v=58';
+import { initNamePromptModal, registerProfileHooks, updateFanDashboard } from './profile.js?v=58';
+import { openStorylineShare } from './share.js?v=58';
 import {
     getArticleByEpNumber,
     getCompletedWatchedList,
@@ -15,7 +15,7 @@ import {
     registerMasterStorylines,
     removeWatchHistoryItem,
     toggleSaveEpisode
-} from './storage.js?v=57';
+} from './storage.js?v=58';
 import {
     attachImageFallbackHandler,
     EPISODE_FALLBACK_THUMB,
@@ -24,7 +24,7 @@ import {
     getRelativeTime,
     parseDurationSeconds,
     showCustomToast
-} from './utils.js?v=57';
+} from './utils.js?v=58';
 
 // Setup current year in footer
 const yearEl = document.getElementById('year');
@@ -448,7 +448,7 @@ function renderContinueWatchingStrip() {
     if (!strip) return;
 
     const shouldShow = currentCategory === 'all' && !searchQuery && !activeStorylineArc;
-    const items = shouldShow ? getContinueWatchingEpisodes(6) : [];
+    const items = shouldShow ? getContinueWatchingEpisodes(1) : [];
     if (!shouldShow || items.length === 0) {
         strip.style.display = 'none';
         strip.innerHTML = '';

@@ -1,7 +1,7 @@
 /**
  * Watch view player, YouTube IFrame API lifecycle, background geo-probe pool, watch-time tracker, and recommendations.
  */
-import { reportDeadLinkToCloud } from './supabase.js?v=57';
+import { reportDeadLinkToCloud } from './supabase.js?v=58';
 import {
     clearCommentError,
     collapseCommentComposer,
@@ -11,12 +11,12 @@ import {
     updateCommentInsertTimestampLabel,
     updateCommentSubmitButtonState,
     updateComposerIdentity
-} from './comments.js?v=57';
-import { registerFeedHooks, refreshAllSavedButtons, updateCardElementStatus } from './feed.js?v=57';
-import { openSaveToPlaylistModal } from './playlists-ui.js?v=57';
-import { registerProfileWatchChecker, selectAndPersistAvatar, syncCurrentUserStats, updateFanDashboard } from './profile.js?v=57';
-import { initReactions, loadEpisodeReactions } from './reactions.js?v=57';
-import { initShare, resetShareModalState, updateShareTimestampLabel } from './share.js?v=57';
+} from './comments.js?v=58';
+import { registerFeedHooks, refreshAllSavedButtons, updateCardElementStatus } from './feed.js?v=58';
+import { openSaveToPlaylistModal } from './playlists-ui.js?v=58';
+import { registerProfileWatchChecker, selectAndPersistAvatar, syncCurrentUserStats, updateFanDashboard } from './profile.js?v=58';
+import { initReactions, loadEpisodeReactions } from './reactions.js?v=58';
+import { initShare, resetShareModalState, updateShareTimestampLabel } from './share.js?v=58';
 import {
     CLIP_DURATION_THRESHOLD_SECS,
     getArticleByEpNumber,
@@ -48,14 +48,14 @@ import {
     STORAGE_LAST_OPENED,
     STORAGE_TIMESTAMPS,
     toggleSaveEpisode
-} from './storage.js?v=57';
+} from './storage.js?v=58';
 import {
     attachImageFallbackHandler,
     escapeHTML,
     formatTimestampShort,
     parseDurationSeconds,
     showCustomToast
-} from './utils.js?v=57';
+} from './utils.js?v=58';
 
 const DEFAULT_PAGE_TITLE = document.title || 'Daily Dose of TMKOC | Taarak Mehta Ka Ooltah Chashmah';
 const PROBE_POOL_SIZE = 3;
@@ -795,6 +795,7 @@ function syncActiveQueueFromStorage() {
         updateWatchPlaylistButton(currentModalArticle.id);
         renderWatchQueuePanel(currentModalArticle);
         updateAdjacentNavButtons(currentModalArticle);
+        renderWatchRecommendations(currentModalArticle);
     }
 }
 
@@ -1482,17 +1483,25 @@ function getWatchRecommendationGroups(article) {
     const masterList = getMasterArticlesList();
     const upNext = [];
     const more = [];
+    const inQueueMode = Boolean(activeQueue && Array.isArray(activeQueue.episodeIds) && activeQueue.episodeIds.length > 0);
     const seen = new Set([article.id]);
+    if (inQueueMode) {
+        activeQueue.episodeIds.forEach((epId) => {
+            if (epId) seen.add(epId);
+        });
+    }
     const currentEp = Number(article.epNumber) || 0;
 
-    const upcomingAscending = masterList
-        .filter((a) => Number(a.epNumber) > currentEp && !seen.has(a.id))
-        .sort((a, b) => Number(a.epNumber) - Number(b.epNumber))
-        .slice(0, 5);
+    if (!inQueueMode) {
+        const upcomingAscending = masterList
+            .filter((a) => Number(a.epNumber) > currentEp && !seen.has(a.id))
+            .sort((a, b) => Number(a.epNumber) - Number(b.epNumber))
+            .slice(0, 5);
 
-    for (const nextEp of upcomingAscending) {
-        upNext.push(nextEp);
-        seen.add(nextEp.id);
+        for (const nextEp of upcomingAscending) {
+            upNext.push(nextEp);
+            seen.add(nextEp.id);
+        }
     }
 
     const pool = masterList.filter((a) => !seen.has(a.id));
@@ -1871,7 +1880,10 @@ function bindWatchViewControls() {
         if (e.target.closest('#watch-queue-exit-btn')) {
             activeQueue = null;
             renderWatchQueuePanel(currentModalArticle);
-            if (currentModalArticle) updateAdjacentNavButtons(currentModalArticle);
+            if (currentModalArticle) {
+                updateAdjacentNavButtons(currentModalArticle);
+                renderWatchRecommendations(currentModalArticle);
+            }
             return;
         }
         const itemBtn = e.target.closest('.yt-queue-item[data-queue-idx]');

@@ -1,8 +1,8 @@
 /**
  * Client-side persistence, watch progress tracking, geo/availability cache, and master catalog state.
  */
-import { fetchKnownDeadLinks } from './supabase.js?v=57';
-import { formatTimestampShort, parseDurationSeconds } from './utils.js?v=57';
+import { fetchKnownDeadLinks } from './supabase.js?v=58';
+import { formatTimestampShort, parseDurationSeconds } from './utils.js?v=58';
 
 export const STORAGE_COUNTRY = 'tmkoc_user_country';
 
@@ -803,9 +803,9 @@ export function deleteMoment(momentId) {
 }
 
 /**
- * Return top in-progress paused episodes from Watch History for the Home Continue Watching shelf.
+ * Return the most recent in-progress paused episode from Watch History for the Home Continue Watching shelf.
  */
-export function getContinueWatchingEpisodes(limit = 6) {
+export function getContinueWatchingEpisodes(limit = 1) {
     return getWatchHistory()
         .filter((entry) => !entry.completed && !entry.isShortCompleted && entry.durationSecs >= 10)
         .slice(0, Math.max(1, limit));
