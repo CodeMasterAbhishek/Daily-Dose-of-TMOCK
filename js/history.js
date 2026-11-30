@@ -4,13 +4,13 @@
 import {
     parseSearchQuery,
     scoreEpisodeSearch
-} from './search.js?v=64';
+} from './search.js?v=65';
 import {
     clearWatchHistory,
     getEffectiveDurationInfo,
     getWatchHistory,
     removeWatchHistoryItem
-} from './storage.js?v=64';
+} from './storage.js?v=65';
 import {
     attachImageFallbackHandler,
     escapeHTML,
@@ -18,7 +18,7 @@ import {
     getRelativeTime,
     parseDurationSeconds,
     showCustomToast
-} from './utils.js?v=64';
+} from './utils.js?v=65';
 
 let activeHistoryFilter = 'all';
 let activeHistoryQuery = '';

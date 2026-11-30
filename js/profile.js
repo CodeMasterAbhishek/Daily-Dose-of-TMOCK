@@ -10,7 +10,7 @@ import {
     saveUserAvatarToCloud,
     setEpisodeReaction,
     syncUserToCloud
-} from './supabase.js?v=64';
+} from './supabase.js?v=65';
 import {
     getAvatarInfo,
     getSelectedAvatarId,
@@ -18,15 +18,15 @@ import {
     renderAvatarBadgeHTML,
     renderAvatarPickerHTML,
     setSelectedAvatarId
-} from './avatars.js?v=64';
-import { downloadFanCardPNG, generateFanCardCanvas } from './fan-card.js?v=64';
-import { refreshOwnCommentAvatars, updateComposerIdentity } from './comments.js?v=64';
+} from './avatars.js?v=65';
+import { downloadFanCardPNG, generateFanCardCanvas } from './fan-card.js?v=65';
+import { refreshOwnCommentAvatars, updateComposerIdentity } from './comments.js?v=65';
 import {
     openDeletePlaylistModal,
     openPlaylistFormModal,
     openSaveToPlaylistModal
-} from './playlists-ui.js?v=64';
-import { parseSearchQuery, scoreEpisodeSearch } from './search.js?v=64';
+} from './playlists-ui.js?v=65';
+import { parseSearchQuery, scoreEpisodeSearch } from './search.js?v=65';
 import {
     deleteMoment,
     getArticleById,
@@ -53,7 +53,7 @@ import {
     STORAGE_HANDLE,
     toggleEpisodeInPlaylist,
     toggleSaveEpisode
-} from './storage.js?v=64';
+} from './storage.js?v=65';
 import {
     attachImageFallbackHandler,
     escapeHTML,
@@ -62,7 +62,7 @@ import {
     getRelativeTime,
     parseDurationSeconds,
     showCustomToast
-} from './utils.js?v=64';
+} from './utils.js?v=65';
 
 let isWatchViewOpenFn = () => false;
 let profileHooks = {};

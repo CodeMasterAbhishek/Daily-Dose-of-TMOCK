@@ -439,10 +439,146 @@ a:focus-visible {
   flex-shrink: 0;
 }
 
-.tmkoc-video-viewport iframe {
+.yt-player-stage {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+}
+
+.tmkoc-video-viewport iframe,
+.yt-player-stage > div {
   width: 100%;
   height: 100%;
   border: none;
+  display: block;
+}
+
+/* YouTube-Style White Buffering & Initial Load Overlay */
+.yt-player-loader {
+  position: absolute;
+  inset: 0;
+  z-index: 12;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.2s ease, visibility 0.2s ease;
+  overflow: hidden;
+}
+
+.yt-player-loader.is-active {
+  opacity: 1;
+  visibility: visible;
+}
+
+.yt-player-loader__thumb {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  filter: blur(6px) brightness(0.42);
+  transform: scale(1.05);
+  opacity: 0;
+  transition: opacity 0.22s ease;
+}
+
+.yt-player-loader.is-initial.has-thumb .yt-player-loader__thumb {
+  opacity: 1;
+}
+
+.yt-player-loader__scrim {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at center, rgba(0, 0, 0, 0.38) 0%, rgba(0, 0, 0, 0.0) 50%);
+  transition: background 0.2s ease;
+}
+
+.yt-player-loader.is-initial .yt-player-loader__scrim {
+  background: radial-gradient(circle at center, rgba(6, 10, 18, 0.42) 0%, rgba(6, 10, 18, 0.78) 100%);
+}
+
+.yt-player-loader__center {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 12px 18px;
+}
+
+.yt-buffer-spinner {
+  width: 54px;
+  height: 54px;
+  animation: yt-buffer-rotate 1.4s linear infinite;
+  filter: drop-shadow(0 2px 10px rgba(0, 0, 0, 0.65));
+}
+
+.yt-buffer-spinner__track {
+  stroke: rgba(255, 255, 255, 0.22);
+}
+
+.yt-buffer-spinner__arc {
+  stroke: #ffffff;
+  stroke-dasharray: 112 151;
+  stroke-dashoffset: 0;
+  animation: yt-buffer-dash 1.4s ease-in-out infinite;
+}
+
+.yt-player-loader__text {
+  display: none;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.15px;
+  color: rgba(255, 255, 255, 0.94);
+  background: rgba(12, 16, 24, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  padding: 5px 12px;
+  border-radius: 999px;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+
+.yt-player-loader.is-initial .yt-player-loader__text {
+  display: inline-block;
+}
+
+@keyframes yt-buffer-rotate {
+  0% { transform: rotate(0deg); }
+  100% { transform: rotate(360deg); }
+}
+
+@keyframes yt-buffer-dash {
+  0% {
+    stroke-dasharray: 12 151;
+    stroke-dashoffset: 0;
+  }
+  50% {
+    stroke-dasharray: 105 151;
+    stroke-dashoffset: -36;
+  }
+  100% {
+    stroke-dasharray: 12 151;
+    stroke-dashoffset: -150;
+  }
+}
+
+@media (max-width: 640px) {
+  .yt-buffer-spinner {
+    width: 44px;
+    height: 44px;
+  }
+  .yt-player-loader__text {
+    font-size: 12px;
+    padding: 4px 10px;
+  }
 }
 
 /* Autoplay Up Next Countdown Overlay */

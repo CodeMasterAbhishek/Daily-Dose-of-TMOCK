@@ -1,16 +1,16 @@
-import { fetchNewsData, fetchStorylines } from './api.js?v=64';
-import { refreshAllRenderedCards, renderArticles, renderStorylinesGrid } from './feed.js?v=64';
-import { initHistoryView, renderWatchHistoryView } from './history.js?v=64';
-import { initPlayer, playEpisodeByParam } from './player.js?v=64';
-import { initNamePromptModal, registerProfileHooks, updateFanDashboard } from './profile.js?v=64';
+import { fetchNewsData, fetchStorylines } from './api.js?v=65';
+import { refreshAllRenderedCards, renderArticles, renderStorylinesGrid } from './feed.js?v=65';
+import { initHistoryView, renderWatchHistoryView } from './history.js?v=65';
+import { initPlayer, playEpisodeByParam } from './player.js?v=65';
+import { initNamePromptModal, registerProfileHooks, updateFanDashboard } from './profile.js?v=65';
 import {
     attachStorylineSearchContext,
     parseSearchQuery,
     scoreEpisodeSearch,
     scoreStorylineSearch,
     warmSearchIndexes
-} from './search.js?v=64';
-import { openStorylineShare } from './share.js?v=64';
+} from './search.js?v=65';
+import { openStorylineShare } from './share.js?v=65';
 import {
     getArticleByEpNumber,
     getCompletedWatchedList,
@@ -21,7 +21,7 @@ import {
     registerMasterArticles,
     registerMasterStorylines,
     toggleSaveEpisode
-} from './storage.js?v=64';
+} from './storage.js?v=65';
 import {
     attachImageFallbackHandler,
     EPISODE_FALLBACK_THUMB,
@@ -30,7 +30,7 @@ import {
     getRelativeTime,
     parseDurationSeconds,
     showCustomToast
-} from './utils.js?v=64';
+} from './utils.js?v=65';
 
 // Setup current year in footer
 const yearEl = document.getElementById('year');

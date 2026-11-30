@@ -29,7 +29,7 @@
     <!-- CSS -->
     <link rel="stylesheet" href="css/variables.css?v=1.0.3">
     <link rel="stylesheet" href="css/layout.css?v=1.0.5">
-    <link rel="stylesheet" href="css/style.css?v=1.0.30">
+    <link rel="stylesheet" href="css/style.css?v=1.0.31">
     <link rel="stylesheet" href="css/fan-dashboard.css?v=1.0.17">
 </head>
 <body>
@@ -243,7 +243,20 @@
             <!-- Left Primary Column: Player, Title/Actions, Description, Comments -->
             <div class="yt-watch-primary">
                 <div class="tmkoc-video-viewport yt-video-viewport">
-                    <div id="clean-iframe-container"></div>
+                    <div id="yt-player-stage" class="yt-player-stage">
+                        <div id="clean-iframe-container"></div>
+                    </div>
+                    <div id="yt-player-loader" class="yt-player-loader" aria-live="polite" aria-hidden="true">
+                        <img id="yt-loader-thumb" class="yt-player-loader__thumb" src="" alt="" referrerpolicy="no-referrer">
+                        <div class="yt-player-loader__scrim"></div>
+                        <div class="yt-player-loader__center">
+                            <svg class="yt-buffer-spinner" viewBox="0 0 64 64" aria-hidden="true">
+                                <circle class="yt-buffer-spinner__track" cx="32" cy="32" r="24" fill="none" stroke-width="5"></circle>
+                                <circle class="yt-buffer-spinner__arc" cx="32" cy="32" r="24" fill="none" stroke-width="5" stroke-linecap="round"></circle>
+                            </svg>
+                            <span id="yt-loader-text" class="yt-player-loader__text">Loading episode...</span>
+                        </div>
+                    </div>
                 </div>
 
                 <div id="clean-modal-warning" class="tmkoc-geo-warning yt-geo-warning"></div>
@@ -950,6 +963,6 @@
     </div>
 
     <!-- Scripts -->
-    <script type="module" src="js/app.js?v=64"></script>
+    <script type="module" src="js/app.js?v=65"></script>
 </body>
 </html>

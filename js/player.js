@@ -1,7 +1,7 @@
 /**
  * Watch view player, YouTube IFrame API lifecycle, background geo-probe pool, watch-time tracker, and recommendations.
  */
-import { reportDeadLinkToCloud } from './supabase.js?v=64';
+import { reportDeadLinkToCloud } from './supabase.js?v=65';
 import {
     clearCommentError,
     collapseCommentComposer,
@@ -11,12 +11,12 @@ import {
     updateCommentInsertTimestampLabel,
     updateCommentSubmitButtonState,
     updateComposerIdentity
-} from './comments.js?v=64';
-import { registerFeedHooks, refreshAllSavedButtons, updateCardElementStatus } from './feed.js?v=64';
-import { openSaveToPlaylistModal } from './playlists-ui.js?v=64';
-import { registerProfileWatchChecker, selectAndPersistAvatar, syncCurrentUserStats, updateFanDashboard } from './profile.js?v=64';
-import { initReactions, loadEpisodeReactions } from './reactions.js?v=64';
-import { initShare, resetShareModalState, updateShareTimestampLabel } from './share.js?v=64';
+} from './comments.js?v=65';
+import { registerFeedHooks, refreshAllSavedButtons, updateCardElementStatus } from './feed.js?v=65';
+import { openSaveToPlaylistModal } from './playlists-ui.js?v=65';
+import { registerProfileWatchChecker, selectAndPersistAvatar, syncCurrentUserStats, updateFanDashboard } from './profile.js?v=65';
+import { initReactions, loadEpisodeReactions } from './reactions.js?v=65';
+import { initShare, resetShareModalState, updateShareTimestampLabel } from './share.js?v=65';
 import {
     CLIP_DURATION_THRESHOLD_SECS,
     getArticleAvailabilityState,
@@ -51,14 +51,14 @@ import {
     STORAGE_LAST_OPENED,
     STORAGE_TIMESTAMPS,
     toggleSaveEpisode
-} from './storage.js?v=64';
+} from './storage.js?v=65';
 import {
     attachImageFallbackHandler,
     escapeHTML,
     formatTimestampShort,
     parseDurationSeconds,
     showCustomToast
-} from './utils.js?v=64';
+} from './utils.js?v=65';
 
 const DEFAULT_PAGE_TITLE = document.title || 'Daily Dose of TMKOC | Taarak Mehta Ka Ooltah Chashmah';
 const PROBE_POOL_SIZE = 3;
@@ -102,6 +102,10 @@ let pendingAttachIframeSessionId = null;
 let mainLoadingTimeout = null;
 let jsapiWatchdogTimer = null;
 let adjPrecheckTimer = null;
+let hasPlaybackStartedThisSession = false;
+let loaderSubMessageTimer = null;
+let loaderAutoHideTimer = null;
+let loaderUnstartedGraceTimer = null;
 const AUTOPLAY_COUNTDOWN_SECONDS = 5;
 
 let probeDrainTimer = null;
@@ -1125,17 +1129,147 @@ function destroyMainPlayer() {
     lastPlayerHadEndTime = false;
 }
 
+function getPlayerStageElement() {
+    return document.getElementById('yt-player-stage') || document.querySelector('.tmkoc-video-viewport');
+}
+
 function getCleanIframeElement() {
-    const viewport = document.querySelector('.tmkoc-video-viewport');
-    if (!viewport) return null;
+    const stageEl = getPlayerStageElement();
+    if (!stageEl) return null;
     let iframeEl = null;
     if (ytPlayer && typeof ytPlayer.getIframe === 'function') {
         try { iframeEl = ytPlayer.getIframe(); } catch (e) {}
     }
     if (!iframeEl) {
-        iframeEl = viewport.querySelector('#clean-iframe-container');
+        iframeEl = stageEl.querySelector('#clean-iframe-container, #clean-iframe');
     }
     return iframeEl;
+}
+
+function clearPlayerLoaderTimers() {
+    if (loaderSubMessageTimer) {
+        clearTimeout(loaderSubMessageTimer);
+        loaderSubMessageTimer = null;
+    }
+    if (loaderAutoHideTimer) {
+        clearTimeout(loaderAutoHideTimer);
+        loaderAutoHideTimer = null;
+    }
+    if (loaderUnstartedGraceTimer) {
+        clearTimeout(loaderUnstartedGraceTimer);
+        loaderUnstartedGraceTimer = null;
+    }
+}
+
+function hidePlayerLoading(expectedSessionId = null) {
+    if (expectedSessionId !== null && expectedSessionId !== playbackSessionId) return;
+    clearPlayerLoaderTimers();
+    const loaderEl = document.getElementById('yt-player-loader');
+    if (!loaderEl) return;
+    loaderEl.classList.remove('is-active', 'is-initial', 'is-buffering', 'has-thumb');
+    loaderEl.setAttribute('aria-hidden', 'true');
+}
+
+function showPlayerLoading(mode, article, expectedSessionId = playbackSessionId, candidate = null) {
+    if (expectedSessionId !== playbackSessionId) return;
+    const loaderEl = document.getElementById('yt-player-loader');
+    if (!loaderEl) return;
+
+    clearPlayerLoaderTimers();
+
+    const thumbEl = document.getElementById('yt-loader-thumb');
+    const textEl = document.getElementById('yt-loader-text');
+    const isInitial = mode !== 'buffering';
+
+    if (isInitial) {
+        loaderEl.classList.remove('is-buffering');
+        loaderEl.classList.add('is-initial', 'is-active');
+        loaderEl.setAttribute('aria-hidden', 'false');
+
+        if (textEl) {
+            textEl.textContent = 'Loading episode...';
+        }
+
+        const vid = candidate?.videoId || article?.videoId || '';
+        const thumbUrl = vid
+            ? `https://i.ytimg.com/vi/${encodeURIComponent(vid)}/hqdefault.jpg`
+            : (article?.image || '');
+
+        if (thumbEl) {
+            const thumbToken = String(expectedSessionId);
+            thumbEl.dataset.loaderSession = thumbToken;
+            loaderEl.classList.remove('has-thumb');
+
+            if (thumbUrl && (/^https?:\/\//i.test(thumbUrl) || thumbUrl.startsWith('images/') || thumbUrl.startsWith('./'))) {
+                thumbEl.onload = () => {
+                    if (thumbEl.dataset.loaderSession === thumbToken && playbackSessionId === expectedSessionId && loaderEl.classList.contains('is-initial')) {
+                        loaderEl.classList.add('has-thumb');
+                    }
+                };
+                thumbEl.onerror = () => {
+                    loaderEl.classList.remove('has-thumb');
+                };
+                thumbEl.src = thumbUrl;
+                if (thumbEl.complete && thumbEl.naturalWidth > 0) {
+                    loaderEl.classList.add('has-thumb');
+                }
+            } else {
+                thumbEl.removeAttribute('src');
+            }
+        }
+
+        loaderSubMessageTimer = setTimeout(() => {
+            loaderSubMessageTimer = null;
+            if (playbackSessionId !== expectedSessionId) return;
+            if (textEl && loaderEl.classList.contains('is-initial')) {
+                textEl.textContent = 'Connecting to video stream...';
+            }
+        }, 3200);
+
+        loaderAutoHideTimer = setTimeout(() => {
+            loaderAutoHideTimer = null;
+            hidePlayerLoading(expectedSessionId);
+        }, 15000);
+    } else {
+        loaderEl.classList.remove('is-initial', 'has-thumb');
+        loaderEl.classList.add('is-buffering', 'is-active');
+        loaderEl.setAttribute('aria-hidden', 'false');
+        if (textEl) {
+            textEl.textContent = '';
+        }
+
+        loaderAutoHideTimer = setTimeout(() => {
+            loaderAutoHideTimer = null;
+            hidePlayerLoading(expectedSessionId);
+        }, 12000);
+    }
+}
+
+function scheduleUnstartedLoaderCheck(playerToken, expectedSessionId) {
+    if (loaderUnstartedGraceTimer) {
+        clearTimeout(loaderUnstartedGraceTimer);
+        loaderUnstartedGraceTimer = null;
+    }
+    loaderUnstartedGraceTimer = setTimeout(() => {
+        loaderUnstartedGraceTimer = null;
+        if (ytPlayerInstanceToken !== playerToken || playbackSessionId !== expectedSessionId || !currentModalArticle) {
+            return;
+        }
+        try {
+            const state = typeof ytPlayer?.getPlayerState === 'function' ? ytPlayer.getPlayerState() : -1;
+            if (state === window.YT?.PlayerState?.BUFFERING) {
+                return;
+            }
+            if (state === window.YT?.PlayerState?.PLAYING) {
+                hasPlaybackStartedThisSession = true;
+            }
+            hidePlayerLoading(expectedSessionId);
+            isMainPlayerLoading = false;
+        } catch (e) {
+            hidePlayerLoading(expectedSessionId);
+            isMainPlayerLoading = false;
+        }
+    }, 2400);
 }
 
 function setModalWarningBanner(htmlMsg) {
@@ -1216,6 +1350,7 @@ function seekPlayerToSeconds(targetSeconds) {
 function renderAllSourcesFailedFallback(article) {
     isMainPlayerLoading = false;
     pendingMainPlayerLoad = null;
+    hidePlayerLoading();
     if (mainLoadingTimeout) {
         clearTimeout(mainLoadingTimeout);
         mainLoadingTimeout = null;
@@ -1234,9 +1369,9 @@ function renderAllSourcesFailedFallback(article) {
 
     destroyMainPlayer();
 
-    const viewport = document.querySelector('.tmkoc-video-viewport');
-    if (viewport) {
-        viewport.innerHTML = '';
+    const stageEl = getPlayerStageElement();
+    if (stageEl) {
+        stageEl.innerHTML = '';
         const bgDiv = document.createElement('div');
         bgDiv.style.cssText = 'width: 100%; height: 100%; background-size: cover; background-position: center; position: relative; display: flex; align-items: center; justify-content: center;';
         if (/^https?:\/\//i.test(String(article.image || ''))) {
@@ -1251,7 +1386,7 @@ function renderAllSourcesFailedFallback(article) {
                 <span style="color: white; font-weight: bold; font-size: 1.1rem; text-shadow: 0 2px 4px rgba(0,0,0,0.8);">Click to Watch on YouTube</span>
             </a>
         `;
-        viewport.appendChild(bgDiv);
+        stageEl.appendChild(bgDiv);
     }
 
     try {
@@ -1261,8 +1396,9 @@ function renderAllSourcesFailedFallback(article) {
 }
 
 function renderDirectIframeFallback(viewport, chosenCandidate, resumeSeconds, article, activeSessionId = playbackSessionId) {
-    if (!viewport) return;
-    isMainPlayerLoading = false;
+    const stageEl = getPlayerStageElement() || viewport;
+    if (!stageEl) return;
+    isMainPlayerLoading = Boolean(chosenCandidate);
     if (mainLoadingTimeout) {
         clearTimeout(mainLoadingTimeout);
         mainLoadingTimeout = null;
@@ -1281,13 +1417,31 @@ function renderDirectIframeFallback(viewport, chosenCandidate, resumeSeconds, ar
             ? `&enablejsapi=1&origin=${encodeURIComponent(window.location.origin)}`
             : '';
         pendingAttachIframeSessionId = originParam ? activeSessionId : null;
-        viewport.innerHTML = `<iframe id="clean-iframe" src="https://www.youtube-nocookie.com/embed/${opts.videoId}?autoplay=1&rel=0&controls=1&modestbranding=1&iv_load_policy=3&color=white&playsinline=1${originParam}${sParam}${eParam}" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>`;
+        stageEl.innerHTML = `<iframe id="clean-iframe" src="https://www.youtube-nocookie.com/embed/${opts.videoId}?autoplay=1&rel=0&controls=1&modestbranding=1&iv_load_policy=3&color=white&playsinline=1${originParam}${sParam}${eParam}" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>`;
+        const cleanIframe = document.getElementById('clean-iframe');
+        if (cleanIframe) {
+            cleanIframe.addEventListener('load', () => {
+                setTimeout(() => {
+                    if (playbackSessionId !== activeSessionId || !currentModalArticle) return;
+                    if (!ytPlayer) {
+                        isMainPlayerLoading = false;
+                        hidePlayerLoading(activeSessionId);
+                    }
+                }, 1400);
+            }, { once: true });
+        }
         if (window.YT && window.YT.Player && pendingAttachIframeSessionId === activeSessionId) {
             handleYouTubeApiAvailable();
         }
     } else {
         pendingAttachIframeSessionId = null;
-        viewport.innerHTML = `<iframe id="clean-iframe" src="https://www.youtube-nocookie.com/embed?listType=search&list=Taarak+Mehta+Ka+Ooltah+Chashmah+Episode+${article.epNumber}&modestbranding=1&rel=0&iv_load_policy=3&color=white&playsinline=1" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>`;
+        stageEl.innerHTML = `<iframe id="clean-iframe" src="https://www.youtube-nocookie.com/embed?listType=search&list=Taarak+Mehta+Ka+Ooltah+Chashmah+Episode+${article.epNumber}&modestbranding=1&rel=0&iv_load_policy=3&color=white&playsinline=1" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>`;
+        const cleanIframe = document.getElementById('clean-iframe');
+        if (cleanIframe) {
+            cleanIframe.addEventListener('load', () => {
+                setTimeout(() => hidePlayerLoading(activeSessionId), 350);
+            }, { once: true });
+        }
     }
 }
 
@@ -1319,8 +1473,11 @@ function createMainPlayerEvents(playerToken) {
                 try { ytPlayer.playVideo(); } catch (e) {}
             }
             try {
-                if (typeof ytPlayer.getPlayerState === 'function' && ytPlayer.getPlayerState() === window.YT.PlayerState.PLAYING) {
+                const state = typeof ytPlayer.getPlayerState === 'function' ? ytPlayer.getPlayerState() : -1;
+                if (state === window.YT.PlayerState.PLAYING) {
                     isMainPlayerLoading = false;
+                    hasPlaybackStartedThisSession = true;
+                    hidePlayerLoading(playbackSessionId);
                     if (mainLoadingTimeout) {
                         clearTimeout(mainLoadingTimeout);
                         mainLoadingTimeout = null;
@@ -1331,6 +1488,18 @@ function createMainPlayerEvents(playerToken) {
                     }
                     verifiedVideos.add(currentModalArticle.id);
                     scheduleAdjacentPrecheck(currentModalArticle, playbackSessionId);
+                } else if (state === window.YT.PlayerState.CUED || state === window.YT.PlayerState.PAUSED) {
+                    isMainPlayerLoading = false;
+                    hidePlayerLoading(playbackSessionId);
+                } else if (state === window.YT.PlayerState.BUFFERING) {
+                    showPlayerLoading(
+                        hasPlaybackStartedThisSession ? 'buffering' : 'initial',
+                        currentModalArticle,
+                        playbackSessionId,
+                        currentActiveCandidate
+                    );
+                } else {
+                    scheduleUnstartedLoaderCheck(playerToken, playbackSessionId);
                 }
             } catch (e) {}
             updateMediaSession(currentModalArticle);
@@ -1372,6 +1541,12 @@ function createMainPlayerEvents(playerToken) {
                     currentActiveCandidate = nextCandidate;
                     currentPlayingVideoId = nextCandidate.videoId;
                     syncWatchMetadataForCandidate(currentArt, nextCandidate);
+                    showPlayerLoading(
+                        hasPlaybackStartedThisSession ? 'buffering' : 'initial',
+                        currentArt,
+                        playbackSessionId,
+                        nextCandidate
+                    );
 
                     const nextOpts = buildLoadOptions(nextCandidate, currentResumeSeconds, currentArt);
                     if (ytPlayer && typeof ytPlayer.loadVideoById === 'function') {
@@ -1404,6 +1579,8 @@ function createMainPlayerEvents(playerToken) {
 
             if (event.data === window.YT.PlayerState.PLAYING) {
                 isMainPlayerLoading = false;
+                hasPlaybackStartedThisSession = true;
+                hidePlayerLoading(playbackSessionId);
                 if (mainLoadingTimeout) {
                     clearTimeout(mainLoadingTimeout);
                     mainLoadingTimeout = null;
@@ -1428,6 +1605,7 @@ function createMainPlayerEvents(playerToken) {
                         currentPlayingVideoId = betterFull.videoId;
                         sessionTriedVideoIds.add(betterFull.videoId);
                         syncWatchMetadataForCandidate(currentArt, betterFull);
+                        showPlayerLoading('buffering', currentArt, playbackSessionId, betterFull);
                         const nextOpts = buildLoadOptions(betterFull, currentResumeSeconds, currentArt);
                         try {
                             ytPlayer.loadVideoById(nextOpts);
@@ -1447,8 +1625,16 @@ function createMainPlayerEvents(playerToken) {
                 if ('mediaSession' in navigator) {
                     try { navigator.mediaSession.playbackState = 'playing'; } catch (e) {}
                 }
+            } else if (event.data === window.YT.PlayerState.BUFFERING) {
+                showPlayerLoading(
+                    hasPlaybackStartedThisSession ? 'buffering' : 'initial',
+                    currentArt,
+                    playbackSessionId,
+                    currentActiveCandidate
+                );
             } else if (event.data === window.YT.PlayerState.CUED) {
                 isMainPlayerLoading = false;
+                hidePlayerLoading(playbackSessionId);
                 if (mainLoadingTimeout) {
                     clearTimeout(mainLoadingTimeout);
                     mainLoadingTimeout = null;
@@ -1456,11 +1642,13 @@ function createMainPlayerEvents(playerToken) {
                 drainProbeQueues();
             } else if (event.data === window.YT.PlayerState.PAUSED) {
                 isMainPlayerLoading = false;
+                hidePlayerLoading(playbackSessionId);
                 drainProbeQueues();
                 if ('mediaSession' in navigator) {
                     try { navigator.mediaSession.playbackState = 'paused'; } catch (e) {}
                 }
             } else if (event.data === window.YT.PlayerState.ENDED) {
+                hidePlayerLoading(playbackSessionId);
                 let dur = 0;
                 try {
                     dur = (ytPlayer && typeof ytPlayer.getDuration === 'function') ? ytPlayer.getDuration() : 0;
@@ -2146,7 +2334,9 @@ export function openCleanPlayer(article, options = {}) {
     currentPlayingVideoId = chosenCandidate ? chosenCandidate.videoId : '';
     sessionTriedVideoIds = new Set(chosenCandidate ? [chosenCandidate.videoId] : []);
     pendingAttachIframeSessionId = null;
+    hasPlaybackStartedThisSession = false;
     isMainPlayerLoading = Boolean(chosenCandidate);
+    showPlayerLoading('initial', article, activeSessionId, chosenCandidate);
 
     const shouldPushHistory = !wasWatchOpen && !options.fromPopState && !window.location.search.includes('ep=');
     syncUrlWithEpisode(article.epNumber, shouldPushHistory);
@@ -2184,7 +2374,7 @@ export function openCleanPlayer(article, options = {}) {
     }
     document.body.style.overflow = 'auto';
 
-    const viewport = document.querySelector('.tmkoc-video-viewport');
+    const stageEl = getPlayerStageElement();
 
     if (window.YT && window.YT.Player) {
         const iframeEl = getCleanIframeElement();
@@ -2210,6 +2400,7 @@ export function openCleanPlayer(article, options = {}) {
                     ytPlayer.loadVideoById(loadOpts.videoId, loadOpts.startSeconds);
                 }
                 try { ytPlayer.playVideo(); } catch (e) {}
+                scheduleUnstartedLoaderCheck(ytPlayerInstanceToken, activeSessionId);
             } else {
                 pendingMainPlayerLoad = loadOpts;
             }
@@ -2221,7 +2412,7 @@ export function openCleanPlayer(article, options = {}) {
         }
 
         destroyMainPlayer();
-        viewport.innerHTML = '<div id="clean-iframe-container" style="position:relative; z-index:1; width:100%; height:100%;"></div>';
+        stageEl.innerHTML = '<div id="clean-iframe-container" style="position:relative; z-index:1; width:100%; height:100%;"></div>';
 
         if (chosenCandidate) {
             const initialOpts = buildLoadOptions(chosenCandidate, resumeSeconds, article);
@@ -2244,9 +2435,9 @@ export function openCleanPlayer(article, options = {}) {
             jsapiWatchdogTimer = setTimeout(() => {
                 jsapiWatchdogTimer = null;
                 if (playbackSessionId !== activeSessionId || !currentModalArticle || isMainPlayerReady) return;
-                const existingIframe = viewport ? viewport.querySelector('iframe') : null;
+                const existingIframe = stageEl ? stageEl.querySelector('iframe') : null;
                 if (!existingIframe) {
-                    renderDirectIframeFallback(viewport, chosenCandidate, resumeSeconds, article, activeSessionId);
+                    renderDirectIframeFallback(stageEl, chosenCandidate, resumeSeconds, article, activeSessionId);
                 }
             }, 2500);
 
@@ -2260,10 +2451,16 @@ export function openCleanPlayer(article, options = {}) {
             updateMediaSession(article);
         } else {
             isMainPlayerLoading = false;
-            viewport.innerHTML = `<iframe id="clean-iframe" src="https://www.youtube-nocookie.com/embed?listType=search&list=Taarak+Mehta+Ka+Ooltah+Chashmah+Episode+${article.epNumber}&modestbranding=1&rel=0&iv_load_policy=3&color=white&playsinline=1" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>`;
+            stageEl.innerHTML = `<iframe id="clean-iframe" src="https://www.youtube-nocookie.com/embed?listType=search&list=Taarak+Mehta+Ka+Ooltah+Chashmah+Episode+${article.epNumber}&modestbranding=1&rel=0&iv_load_policy=3&color=white&playsinline=1" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>`;
+            const searchIframe = document.getElementById('clean-iframe');
+            if (searchIframe) {
+                searchIframe.addEventListener('load', () => {
+                    setTimeout(() => hidePlayerLoading(activeSessionId), 350);
+                }, { once: true });
+            }
         }
     } else {
-        renderDirectIframeFallback(viewport, chosenCandidate, resumeSeconds, article, activeSessionId);
+        renderDirectIframeFallback(stageEl, chosenCandidate, resumeSeconds, article, activeSessionId);
     }
 
     startActiveWatchTracker(article.id);
@@ -2294,9 +2491,11 @@ window.closeCleanPlayer = function(closeOptions = {}) {
     }
 
     playbackSessionId += 1;
+    hasPlaybackStartedThisSession = false;
     isMainPlayerLoading = false;
     pendingMainPlayerLoad = null;
     pendingAttachIframeSessionId = null;
+    hidePlayerLoading();
     if (mainLoadingTimeout) {
         clearTimeout(mainLoadingTimeout);
         mainLoadingTimeout = null;
@@ -2487,6 +2686,12 @@ export function initPlayer() {
             currentPlayingVideoId = bestNow.videoId;
             sessionTriedVideoIds = new Set([bestNow.videoId]);
             syncWatchMetadataForCandidate(art, bestNow);
+            showPlayerLoading(
+                hasPlaybackStartedThisSession ? 'buffering' : 'initial',
+                art,
+                playbackSessionId,
+                bestNow
+            );
 
             const nextOpts = buildLoadOptions(bestNow, resumeSecs, art);
             if (ytPlayer && isMainPlayerReady && typeof ytPlayer.loadVideoById === 'function') {
@@ -2499,9 +2704,9 @@ export function initPlayer() {
             } else if (ytPlayer && pendingMainPlayerLoad) {
                 pendingMainPlayerLoad = nextOpts;
             } else {
-                const viewport = document.querySelector('.tmkoc-video-viewport');
-                if (viewport) {
-                    renderDirectIframeFallback(viewport, bestNow, resumeSecs, art, playbackSessionId);
+                const stageEl = getPlayerStageElement();
+                if (stageEl) {
+                    renderDirectIframeFallback(stageEl, bestNow, resumeSecs, art, playbackSessionId);
                 }
             }
         }
