@@ -324,36 +324,56 @@ def fetch_yt_region_meta(vid, cache=None):
         return None
     if cache is not None and vid in cache:
         return cache[vid]
-    try:
-        req = urllib.request.Request(
-            'https://www.youtube.com/youtubei/v1/player',
-            data=json.dumps({
-                'videoId': vid,
-                'context': {'client': {'clientName': 'WEB', 'clientVersion': '2.20240101.00.00'}}
-            }).encode('utf-8'),
-            headers={'Content-Type': 'application/json', 'Accept': 'application/json'}
-        )
-        with urllib.request.urlopen(req, timeout=10) as resp:
-            data = json.loads(resp.read().decode('utf-8'))
-        vd = data.get('videoDetails', {})
-        mf = data.get('microformat', {}).get('playerMicroformatRenderer', {})
-        ps = data.get('playabilityStatus', {})
-        countries = set(mf.get('availableCountries') or [])
-        length_secs = int(vd.get('lengthSeconds') or 0)
-        status = ps.get('status', '')
-        is_dead = status in ('ERROR', 'UNPLAYABLE', 'LOGIN_REQUIRED') and not countries and length_secs == 0
-        meta = {
-            'vid_id': vid,
-            'len': length_secs,
-            'countries': countries,
-            'title': (vd.get('title') or '').strip(),
-            'author': (vd.get('author') or '').strip(),
-            'description': (vd.get('shortDescription') or '').strip(),
-            'status': status,
-            'is_dead': is_dead,
-        }
-    except Exception:
-        meta = None
+    meta = None
+    for attempt in range(2):
+        try:
+            req = urllib.request.Request(
+                'https://www.youtube.com/youtubei/v1/player',
+                data=json.dumps({
+                    'videoId': vid,
+                    'context': {'client': {'clientName': 'WEB', 'clientVersion': '2.20240101.00.00'}}
+                }).encode('utf-8'),
+                headers={'Content-Type': 'application/json', 'Accept': 'application/json'}
+            )
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                data = json.loads(resp.read().decode('utf-8'))
+            vd = data.get('videoDetails', {})
+            mf = data.get('microformat', {}).get('playerMicroformatRenderer', {})
+            ps = data.get('playabilityStatus', {})
+            countries = set(mf.get('availableCountries') or [])
+            length_secs = int(vd.get('lengthSeconds') or 0)
+            status = ps.get('status', '')
+            reason = str(ps.get('reason') or '').lower()
+            has_removal_reason = any(
+                k in reason for k in ('private', 'removed', 'terminated', 'deleted', 'no longer available', 'video unavailable')
+            )
+            is_bot_check = ('bot' in reason or 'sign in' in reason)
+            is_dead = (
+                not countries
+                and length_secs == 0
+                and (
+                    status == 'ERROR'
+                    or (status in ('UNPLAYABLE', 'LOGIN_REQUIRED') and has_removal_reason and not is_bot_check)
+                )
+            )
+            is_inconclusive = not is_dead and not countries and length_secs == 0
+            meta = {
+                'vid_id': vid,
+                'len': length_secs,
+                'countries': countries,
+                'title': (vd.get('title') or '').strip(),
+                'author': (vd.get('author') or '').strip(),
+                'description': (vd.get('shortDescription') or '').strip(),
+                'status': status,
+                'is_dead': is_dead,
+                'is_inconclusive': is_inconclusive,
+            }
+            if not is_inconclusive:
+                break
+        except Exception:
+            meta = None
+        if attempt == 0:
+            time.sleep(0.35)
     if cache is not None:
         cache[vid] = meta
     return meta
@@ -603,9 +623,14 @@ def build_video_meta_entry(meta: dict, world_countries: set) -> dict:
 
 def normalize_episode_candidates(ep_data: dict, yt_cache: dict, world_countries: set) -> bool:
     """Partition candidates into full (>=900s) vs clips (<900s), promote best full to yt_main, and update videoMeta/blockedIn."""
+    old_main = ep_data.get('yt_main')
+    old_backups = list(ep_data.get('yt_backups') or [])
+    old_shorts = list(ep_data.get('yt_shorts') or [])
+    old_short_set = set(old_shorts)
+
     raw_ids = []
     seen = set()
-    for vid in [ep_data.get('yt_main')] + list(ep_data.get('yt_backups') or []) + list(ep_data.get('yt_shorts') or []):
+    for vid in [old_main] + old_backups + old_shorts:
         if vid and vid not in seen:
             seen.add(vid)
             raw_ids.append(vid)
@@ -627,11 +652,21 @@ def normalize_episode_candidates(ep_data: dict, yt_cache: dict, world_countries:
     changed = False
     full_vids = []
     clip_vids = []
-    unknown_vids = []
+    unknown_main_vids = []
+    unknown_short_vids = []
+    had_inconclusive = False
 
     for vid in raw_ids:
         m = metas.get(vid)
-        if not m or m.get('is_dead'):
+        if not m or m.get('is_inconclusive'):
+            had_inconclusive = True
+            # Never drop existing links on bot-check/timeout; keep them in their existing tier.
+            if vid in old_short_set:
+                unknown_short_vids.append(vid)
+            else:
+                unknown_main_vids.append(vid)
+            continue
+        if m.get('is_dead'):
             continue
         secs = m.get('len', 0)
         if secs >= FULL_EPISODE_MIN_SECS:
@@ -639,7 +674,10 @@ def normalize_episode_candidates(ep_data: dict, yt_cache: dict, world_countries:
         elif secs >= CLIP_MIN_SECS:
             clip_vids.append(vid)
         elif secs == 0:
-            unknown_vids.append(vid)
+            if vid in old_short_set:
+                unknown_short_vids.append(vid)
+            else:
+                unknown_main_vids.append(vid)
         # Drop <300s promos/precaps when better candidates exist
 
     if full_vids:
@@ -647,8 +685,8 @@ def normalize_episode_candidates(ep_data: dict, yt_cache: dict, world_countries:
         clip_vids.sort(key=lambda v: get_video_rank_key(metas[v]), reverse=True)
 
         new_main = full_vids[0]
-        new_backups = full_vids[1:] + [v for v in unknown_vids if v != new_main]
-        new_shorts = clip_vids
+        new_backups = full_vids[1:] + [v for v in unknown_main_vids if v != new_main]
+        new_shorts = clip_vids + [v for v in unknown_short_vids if v != new_main and v not in clip_vids]
         new_dur = metas[new_main]['len']
 
         if ep_data.get('yt_main') != new_main:
@@ -665,7 +703,7 @@ def normalize_episode_candidates(ep_data: dict, yt_cache: dict, world_countries:
             changed = True
 
         full_sets = [metas[v]['countries'] for v in full_vids if metas[v].get('countries')]
-        if full_sets:
+        if full_sets and not unknown_main_vids:
             union_full = set().union(*full_sets)
             blocked = sorted(AUDIENCE_COUNTRIES - union_full)
             if blocked:
@@ -697,37 +735,55 @@ def normalize_episode_candidates(ep_data: dict, yt_cache: dict, world_countries:
                     ep_data.pop('shortDurationSeconds', None)
                     changed = True
     elif clip_vids:
-        clip_vids.sort(key=lambda v: get_video_rank_key(metas[v]), reverse=True)
-        new_main = clip_vids[0]
-        new_shorts = clip_vids[1:]
-        new_dur = metas[new_main]['len']
+        # Never downgrade existing full-episode yt_main to a clip if the full link merely hit a bot-check.
+        if unknown_main_vids and (int(ep_data.get('durationSeconds') or 0) >= FULL_EPISODE_MIN_SECS):
+            kept_main = unknown_main_vids[0]
+            new_backups = [v for v in unknown_main_vids[1:] if v != kept_main]
+            new_shorts = clip_vids + [v for v in unknown_short_vids if v != kept_main and v not in clip_vids]
+            if ep_data.get('yt_main') != kept_main:
+                ep_data['yt_main'] = kept_main
+                changed = True
+            if ep_data.get('yt_backups', []) != new_backups:
+                ep_data['yt_backups'] = new_backups
+                changed = True
+            if ep_data.get('yt_shorts', []) != new_shorts:
+                ep_data['yt_shorts'] = new_shorts
+                changed = True
+        else:
+            clip_vids.sort(key=lambda v: get_video_rank_key(metas[v]), reverse=True)
+            new_main = clip_vids[0]
+            new_shorts = clip_vids[1:] + [v for v in unknown_short_vids if v != new_main and v not in clip_vids]
+            new_dur = metas[new_main]['len']
 
-        if ep_data.get('yt_main') != new_main:
-            ep_data['yt_main'] = new_main
-            changed = True
-        if ep_data.get('yt_backups', []) != []:
-            ep_data['yt_backups'] = []
-            changed = True
-        if ep_data.get('yt_shorts', []) != new_shorts:
-            ep_data['yt_shorts'] = new_shorts
-            changed = True
-        if new_dur > 0 and ep_data.get('durationSeconds') != new_dur:
-            ep_data['durationSeconds'] = new_dur
-            changed = True
-        if 'blockedIn' in ep_data:
-            ep_data.pop('blockedIn', None)
-            changed = True
-        if 'shortDurationSeconds' in ep_data:
-            ep_data.pop('shortDurationSeconds', None)
-            changed = True
+            if ep_data.get('yt_main') != new_main:
+                ep_data['yt_main'] = new_main
+                changed = True
+            if ep_data.get('yt_backups', []) != []:
+                ep_data['yt_backups'] = []
+                changed = True
+            if ep_data.get('yt_shorts', []) != new_shorts:
+                ep_data['yt_shorts'] = new_shorts
+                changed = True
+            if new_dur > 0 and ep_data.get('durationSeconds') != new_dur:
+                ep_data['durationSeconds'] = new_dur
+                changed = True
+            if 'blockedIn' in ep_data:
+                ep_data.pop('blockedIn', None)
+                changed = True
+            if 'shortDurationSeconds' in ep_data:
+                ep_data.pop('shortDurationSeconds', None)
+                changed = True
 
     final_ids = [ep_data.get('yt_main')] + list(ep_data.get('yt_backups') or []) + list(ep_data.get('yt_shorts') or [])
+    prev_meta = ep_data.get('videoMeta') or {}
     new_video_meta = {}
     for vid in final_ids:
-        if vid and vid in metas and not metas[vid].get('is_dead'):
+        if vid and vid in metas and not metas[vid].get('is_dead') and not metas[vid].get('is_inconclusive'):
             entry = build_video_meta_entry(metas[vid], world_countries)
             if entry:
                 new_video_meta[vid] = entry
+        elif vid and had_inconclusive and vid in prev_meta:
+            new_video_meta[vid] = prev_meta[vid]
 
     if new_video_meta:
         if ep_data.get('videoMeta') != new_video_meta:
@@ -858,8 +914,8 @@ def upgrade_existing_episodes(db, upgraded_details, rss_index=None, yt_cache=Non
             # Always upgrade a short clip to an official full episode (even if title ends with "| New Episode")
             should_upgrade = True
         elif new_vid != current_vid and new_secs >= FULL_EPISODE_MIN_SECS:
-            # Upgrade full -> better full only when India availability improves or score gain is material
-            gains_india = ('IN' not in current_countries) and ('IN' in new_countries)
+            # Upgrade full -> better full only when India availability is verified to improve or score gain is material
+            gains_india = bool(current_countries) and ('IN' not in current_countries) and ('IN' in new_countries)
             loses_india = ('IN' in current_countries) and ('IN' not in new_countries)
             if gains_india:
                 should_upgrade = True

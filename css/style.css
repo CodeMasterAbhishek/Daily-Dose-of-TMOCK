@@ -4458,7 +4458,7 @@ a:focus-visible {
 }
 
 /* Desktop Mini Rail when Collapsed via Hamburger */
-@media (min-width: 1025px) {
+@media (min-width: 769px) {
   body.sidebar-collapsed:not(.is-watch-open) .yt-sidebar {
     width: 72px;
     flex: 0 0 72px;
@@ -4485,8 +4485,8 @@ a:focus-visible {
   }
 }
 
-/* Desktop Watch View: sidebar starts collapsed at 0px and pushes main column right when toggled (no overlay) */
-@media (min-width: 1025px) {
+/* Desktop/Tablet Watch View: sidebar starts collapsed at 0px and pushes main column right when toggled (no overlay) */
+@media (min-width: 769px) {
   body.is-watch-open .yt-sidebar {
     width: 0;
     flex: 0 0 0;
@@ -4514,7 +4514,7 @@ a:focus-visible {
   }
 }
 
-@media (min-width: 1025px) and (max-width: 1440px) {
+@media (min-width: 769px) and (max-width: 1440px) {
   body.is-watch-open.watch-sidebar-open .yt-watch-layout {
     grid-template-columns: minmax(0, 1fr) 330px;
     gap: 18px;
@@ -4524,7 +4524,7 @@ a:focus-visible {
   }
 }
 
-@media (min-width: 1025px) and (max-width: 1160px) {
+@media (min-width: 769px) and (max-width: 1160px) {
   body.is-watch-open.watch-sidebar-open .yt-watch-layout {
     grid-template-columns: 1fr;
     gap: 20px;
@@ -4539,7 +4539,7 @@ a:focus-visible {
   }
 }
 
-@media (max-width: 1024px) {
+@media (max-width: 768px) {
   .yt-sidebar {
     position: fixed;
     top: 56px;

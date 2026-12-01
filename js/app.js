@@ -18,9 +18,11 @@ import {
 import { openStorylineShare } from './share.js?v=68';
 import {
     getArticleByEpNumber,
+    getCheckerCache,
     getCompletedWatchedList,
     getContinueWatchingEpisodes,
     getEffectiveDurationInfo,
+    getUserCountryCode,
     initializeIpCache,
     isEpisodeSaved,
     registerMasterArticles,
@@ -209,10 +211,16 @@ async function loadCatalogData() {
     }
     await Promise.all(waitList);
 
+    const countryBeforeRender = getUserCountryCode();
     renderPage();
 
     ipCachePromise.then(() => {
-        refreshAllRenderedCards();
+        if (getUserCountryCode() !== countryBeforeRender) {
+            stateVersion++;
+            renderPage(false);
+        } else {
+            refreshAllRenderedCards();
+        }
         renderContinueWatchingStrip();
     }).catch(() => {});
 
@@ -267,8 +275,13 @@ function getFilteredAndRankedArticles() {
 
     const parsedSearch = searchQuery ? parseSearchQuery(searchQuery) : null;
     const searchScores = parsedSearch ? new Map() : null;
+    const availCache = getCheckerCache();
 
     const filtered = allArticles.filter(article => {
+        if (getEffectiveDurationInfo(article, availCache).allUnavailable) {
+            return false;
+        }
+
         if (activeStorylineArc) {
             if (article.epNumber < activeStorylineArc.startEp || article.epNumber > activeStorylineArc.endEp) {
                 return false;
@@ -996,7 +1009,7 @@ function syncSidebarToggleAria() {
     const sidebar = document.getElementById('yt-sidebar');
     if (!toggleBtn) return;
     let expanded = false;
-    if (window.innerWidth <= 1024) {
+    if (window.innerWidth <= 768) {
         expanded = Boolean(sidebar && sidebar.classList.contains('is-drawer-open'));
     } else if (document.body.classList.contains('is-watch-open')) {
         expanded = document.body.classList.contains('watch-sidebar-open');
@@ -1029,7 +1042,7 @@ function initSidebarNavigation() {
     syncSidebarToggleAria();
 
     toggleBtn.addEventListener('click', () => {
-        if (window.innerWidth <= 1024) {
+        if (window.innerWidth <= 768) {
             const willOpen = !sidebar.classList.contains('is-drawer-open');
             sidebar.classList.toggle('is-drawer-open', willOpen);
             if (backdrop) backdrop.classList.toggle('is-active', willOpen);
@@ -1073,7 +1086,7 @@ function initSidebarNavigation() {
         if (headerEl && window.innerWidth > 640) {
             headerEl.classList.remove('is-mobile-search-open');
         }
-        if (window.innerWidth > 1024 && sidebar.classList.contains('is-drawer-open')) {
+        if (window.innerWidth > 768 && sidebar.classList.contains('is-drawer-open')) {
             closeSidebarDrawer();
         } else {
             syncSidebarToggleAria();
