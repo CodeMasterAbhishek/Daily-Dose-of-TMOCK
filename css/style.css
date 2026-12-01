@@ -106,24 +106,24 @@ html {
   letter-spacing: 0.5px;
 }
 
-/* Premium News Cards (Grid) */
+/* Borderless YouTube-style Episode Tiles */
 .card {
-  background: var(--bg-secondary);
-  border-radius: var(--radius-xl);
-  overflow: hidden;
-  box-shadow: var(--shadow-sm);
-  border: 1px solid var(--border-color);
+  background: transparent;
+  border-radius: 0;
+  overflow: visible;
+  box-shadow: none;
+  border: none;
   display: flex;
   flex-direction: column;
   height: 100%;
   position: relative;
-  transition: all var(--transition-normal);
-  animation: fadeInUp 0.6s var(--transition-bounce) both;
+  transition: opacity var(--transition-normal);
+  animation: fadeInUp 0.45s var(--transition-bounce) both;
 }
 
 .card:hover {
-  transform: translateY(-8px);
-  box-shadow: var(--shadow-lg);
+  transform: none;
+  box-shadow: none;
   border-color: transparent;
 }
 
@@ -140,6 +140,7 @@ html {
   position: relative;
   width: 100%;
   aspect-ratio: 16 / 9;
+  border-radius: 12px;
   background: linear-gradient(90deg, var(--skeleton-base) 25%, var(--skeleton-glow) 50%, var(--skeleton-base) 75%);
   background-size: 200% 100%;
   animation: shimmer 1.5s infinite linear;
@@ -153,11 +154,11 @@ html {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  transition: transform 0.6s ease;
+  transition: transform 0.35s ease;
 }
 
 .card:hover .card-img {
-  transform: scale(1.05);
+  transform: scale(1.03);
 }
 
 .card-save-btn {
@@ -207,7 +208,7 @@ html {
 }
 
 .card-content {
-  padding: var(--space-xl);
+  padding: 12px 2px 4px;
   flex-grow: 1;
   display: flex;
   flex-direction: column;
@@ -292,8 +293,8 @@ a:focus-visible {
 .card.read-article::after, .card.watched-article::after {
   content: '✓ Watched';
   position: absolute;
-  top: 1rem;
-  right: 1rem;
+  top: 0.55rem;
+  right: 0.55rem;
   background: rgba(16, 185, 129, 0.9);
   color: #fff;
   padding: 4px 10px;
@@ -307,8 +308,8 @@ a:focus-visible {
 .card.watched-clip-article::after {
   content: '✓ Clip Watched';
   position: absolute;
-  top: 1rem;
-  right: 1rem;
+  top: 0.55rem;
+  right: 0.55rem;
   background: rgba(14, 165, 233, 0.92);
   color: #fff;
   padding: 4px 10px;
@@ -322,8 +323,8 @@ a:focus-visible {
 .card.clip-watched-upgrade-article::after {
   content: '✓ Clip • Full Available';
   position: absolute;
-  top: 1rem;
-  right: 1rem;
+  top: 0.55rem;
+  right: 0.55rem;
   background: rgba(245, 158, 11, 0.95);
   color: #fff;
   padding: 4px 10px;
@@ -1512,32 +1513,34 @@ a:focus-visible {
 
 .tmkoc-comments-empty {
   text-align: center;
-  padding: 22px 14px;
+  padding: 28px 12px;
   font-size: 13px;
   color: var(--text-secondary);
-  background: var(--bg-secondary);
-  border: 1px dashed var(--border-color);
-  border-radius: 12px;
+  background: transparent;
+  border: none;
+  border-radius: 0;
 }
 
 .tmkoc-comment-skeleton {
   display: flex;
   align-items: flex-start;
   gap: 12px;
-  padding: 12px;
-  background: var(--bg-secondary);
-  border: 1px solid var(--border-color);
-  border-radius: 12px;
+  padding: 14px 0;
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid var(--border-color);
+  border-radius: 0;
 }
 
 .tmkoc-comment-item {
   display: flex;
   align-items: flex-start;
   gap: 12px;
-  padding: 12px 14px;
-  background: var(--bg-secondary);
-  border: 1px solid var(--border-color);
-  border-radius: 12px;
+  padding: 14px 0;
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid var(--border-color);
+  border-radius: 0;
 }
 
 .tmkoc-comment-body {
@@ -3967,8 +3970,8 @@ a:focus-visible {
   width: 100%;
   padding: 6px 10px;
   border-radius: 8px;
-  border: 1px dashed var(--border-color);
-  background: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  background: transparent;
   color: var(--text-secondary);
   font-family: inherit;
   font-size: 12px;
