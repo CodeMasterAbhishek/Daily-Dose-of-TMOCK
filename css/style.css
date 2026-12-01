@@ -2645,8 +2645,10 @@ a:focus-visible {
     font-size: 1.15rem !important;
   }
   .yt-header-back-btn {
-    width: 30px;
+    width: auto;
     height: 30px;
+    font-size: 12.5px;
+    padding: 0 12px 0 9px;
   }
   .yt-rec-list {
     grid-template-columns: 1fr;
@@ -4483,34 +4485,58 @@ a:focus-visible {
   }
 }
 
-/* Off-Canvas Drawer Mode on Watch Page OR Screens <= 1024px (stays cleanly below sticky 56px header) */
-body.is-watch-open .yt-sidebar {
-  position: fixed;
-  top: 56px;
-  left: 0;
-  bottom: 0;
-  height: calc(100vh - 56px);
-  width: 240px;
-  z-index: 1100;
-  transform: translateX(-105%);
-  box-shadow: none;
-  border-right: 1px solid var(--border-color);
+/* Desktop Watch View: sidebar starts collapsed at 0px and pushes main column right when toggled (no overlay) */
+@media (min-width: 1025px) {
+  body.is-watch-open .yt-sidebar {
+    width: 0;
+    flex: 0 0 0;
+    padding: 12px 0;
+    opacity: 0;
+    pointer-events: none;
+    overflow: hidden;
+    border-right: none;
+    transition: width 0.22s ease, flex-basis 0.22s ease, padding 0.22s ease, opacity 0.16s ease;
+  }
+  body.is-watch-open .yt-sidebar__nav {
+    min-width: 204px;
+  }
+  body.is-watch-open.watch-sidebar-open .yt-sidebar {
+    width: 228px;
+    flex: 0 0 228px;
+    padding: 12px;
+    opacity: 1;
+    pointer-events: auto;
+    overflow-y: auto;
+    overflow-x: hidden;
+  }
+  body.is-watch-open .yt-sidebar-backdrop {
+    display: none !important;
+  }
 }
 
-body.is-watch-open .yt-sidebar.is-drawer-open {
-  transform: translateX(0);
-  box-shadow: 6px 0 32px rgba(0, 0, 0, 0.28);
+@media (min-width: 1025px) and (max-width: 1440px) {
+  body.is-watch-open.watch-sidebar-open .yt-watch-layout {
+    grid-template-columns: minmax(0, 1fr) 330px;
+    gap: 18px;
+  }
+  body.is-watch-open.watch-sidebar-open .yt-rec-thumb-wrap {
+    width: 140px;
+  }
 }
 
-body.is-watch-open .yt-sidebar-backdrop.is-active {
-  display: block;
-  position: fixed;
-  top: 56px;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: rgba(0, 0, 0, 0.5);
-  z-index: 1090;
+@media (min-width: 1025px) and (max-width: 1160px) {
+  body.is-watch-open.watch-sidebar-open .yt-watch-layout {
+    grid-template-columns: 1fr;
+    gap: 20px;
+  }
+  body.is-watch-open.watch-sidebar-open .yt-rec-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+    gap: 10px;
+  }
+  body.is-watch-open.watch-sidebar-open .yt-rec-section-label {
+    grid-column: 1 / -1;
+  }
 }
 
 @media (max-width: 1024px) {

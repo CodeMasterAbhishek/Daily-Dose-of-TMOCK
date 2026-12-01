@@ -1,7 +1,7 @@
 import { didLastEpisodesFetchFail, fetchNewsData, fetchStorylines } from './api.js?v=68';
 import { refreshAllRenderedCards, renderArticles, renderStorylinesGrid } from './feed.js?v=68';
 import { initHistoryView, renderWatchHistoryView } from './history.js?v=68';
-import { initPlayer, playEpisodeByParam } from './player.js?v=68';
+import { initPlayer, playEpisodeByParam } from './player.js?v=69';
 import {
     initNamePromptModal,
     registerProfileHooks,
@@ -991,11 +991,28 @@ function switchTopView(targetId, activeNavBtn = null) {
     }
 }
 
+function syncSidebarToggleAria() {
+    const toggleBtn = document.getElementById('sidebar-toggle-btn');
+    const sidebar = document.getElementById('yt-sidebar');
+    if (!toggleBtn) return;
+    let expanded = false;
+    if (window.innerWidth <= 1024) {
+        expanded = Boolean(sidebar && sidebar.classList.contains('is-drawer-open'));
+    } else if (document.body.classList.contains('is-watch-open')) {
+        expanded = document.body.classList.contains('watch-sidebar-open');
+    } else {
+        expanded = !document.body.classList.contains('sidebar-collapsed');
+    }
+    toggleBtn.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+}
+window.syncSidebarToggleAria = syncSidebarToggleAria;
+
 function closeSidebarDrawer() {
     const sidebar = document.getElementById('yt-sidebar');
     const backdrop = document.getElementById('yt-sidebar-backdrop');
     if (sidebar) sidebar.classList.remove('is-drawer-open');
     if (backdrop) backdrop.classList.remove('is-active');
+    syncSidebarToggleAria();
 }
 
 function initSidebarNavigation() {
@@ -1007,24 +1024,25 @@ function initSidebarNavigation() {
     try {
         if (localStorage.getItem('tmkoc_sidebar_collapsed') === 'true') {
             document.body.classList.add('sidebar-collapsed');
-            toggleBtn.setAttribute('aria-expanded', 'false');
         }
     } catch (e) {}
-
-    const isOverlayMode = () => window.innerWidth <= 1024 || document.body.classList.contains('is-watch-open');
+    syncSidebarToggleAria();
 
     toggleBtn.addEventListener('click', () => {
-        if (isOverlayMode()) {
+        if (window.innerWidth <= 1024) {
             const willOpen = !sidebar.classList.contains('is-drawer-open');
             sidebar.classList.toggle('is-drawer-open', willOpen);
             if (backdrop) backdrop.classList.toggle('is-active', willOpen);
-            toggleBtn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+        } else if (document.body.classList.contains('is-watch-open')) {
+            sidebar.classList.remove('is-drawer-open');
+            if (backdrop) backdrop.classList.remove('is-active');
+            document.body.classList.toggle('watch-sidebar-open');
         } else {
             const collapsed = document.body.classList.toggle('sidebar-collapsed');
-            toggleBtn.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
             try { localStorage.setItem('tmkoc_sidebar_collapsed', collapsed ? 'true' : 'false'); } catch (e) {}
             setTimeout(updateEpRangeScrollButtons, 230);
         }
+        syncSidebarToggleAria();
     });
 
     backdrop?.addEventListener('click', closeSidebarDrawer);
@@ -1049,12 +1067,18 @@ function initSidebarNavigation() {
             headerEl.classList.remove('is-mobile-search-open');
             searchInput.blur();
         });
-        window.addEventListener('resize', () => {
-            if (window.innerWidth > 640) {
-                headerEl.classList.remove('is-mobile-search-open');
-            }
-        });
     }
+
+    window.addEventListener('resize', () => {
+        if (headerEl && window.innerWidth > 640) {
+            headerEl.classList.remove('is-mobile-search-open');
+        }
+        if (window.innerWidth > 1024 && sidebar.classList.contains('is-drawer-open')) {
+            closeSidebarDrawer();
+        } else {
+            syncSidebarToggleAria();
+        }
+    });
 }
 
 // Sidebar View Navigation (History, Playlists, Watch Later, Liked, Moments, Leaderboard, Profile)

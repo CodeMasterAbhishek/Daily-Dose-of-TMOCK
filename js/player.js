@@ -2229,10 +2229,12 @@ export function openCleanPlayer(article, options = {}) {
     });
     if (watchView) watchView.style.display = 'block';
     document.body.classList.add('is-watch-open');
+    document.body.classList.remove('watch-sidebar-open');
     const sb = document.getElementById('yt-sidebar');
     const sbBackdrop = document.getElementById('yt-sidebar-backdrop');
     if (sb) sb.classList.remove('is-drawer-open');
     if (sbBackdrop) sbBackdrop.classList.remove('is-active');
+    if (window.syncSidebarToggleAria) window.syncSidebarToggleAria();
     document.body.style.overflow = 'auto';
 
     document.querySelectorAll('.chip').forEach((c) => c.classList.remove('active'));
@@ -2521,7 +2523,8 @@ window.closeCleanPlayer = function(closeOptions = {}) {
     resetSleepTimer();
     const watchView = document.getElementById('watch-view');
     if (watchView) watchView.style.display = 'none';
-    document.body.classList.remove('is-watch-open');
+    document.body.classList.remove('is-watch-open', 'watch-sidebar-open');
+    if (window.syncSidebarToggleAria) window.syncSidebarToggleAria();
 
     const targetReturnView = returnViewAfterClose;
     returnViewAfterClose = 'episodes-view';
