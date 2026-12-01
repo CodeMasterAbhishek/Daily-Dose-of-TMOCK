@@ -61,8 +61,8 @@ import {
 } from './utils.js?v=68';
 
 const DEFAULT_PAGE_TITLE = document.title || 'Daily Dose of TMKOC | Taarak Mehta Ka Ooltah Chashmah';
-const PROBE_POOL_SIZE = 3;
-const MAX_LOW_PRIORITY_WORKERS = 2;
+const PROBE_POOL_SIZE = 2;
+const MAX_LOW_PRIORITY_WORKERS = 1;
 
 const probeWorkers = [];
 const highPriorityQueue = [];
@@ -110,7 +110,7 @@ const AUTOPLAY_COUNTDOWN_SECONDS = 5;
 
 let probeDrainTimer = null;
 let autoplayCountdownTimer = null;
-let initialProbeUnlockTime = Date.now() + 1500;
+let initialProbeUnlockTime = Date.now() + 3000;
 let playbackSessionId = 0;
 let ytPlayerInstanceToken = 0;
 let currentResumeSeconds = 0;
@@ -600,7 +600,7 @@ function scheduleAdjacentPrecheck(article, expectedSessionId) {
                 }
             });
         }
-    }, 150);
+    }, 4500);
 }
 
 function initIntersectionObserver() {
@@ -1245,7 +1245,24 @@ function showPlayerLoading(mode, article, expectedSessionId = playbackSessionId,
     }
 }
 
-function scheduleUnstartedLoaderCheck(playerToken, expectedSessionId) {
+function handleMainPlayerBuffering(article) {
+    if (loaderUnstartedGraceTimer) {
+        clearTimeout(loaderUnstartedGraceTimer);
+        loaderUnstartedGraceTimer = null;
+    }
+    const loaderEl = document.getElementById('yt-player-loader');
+    if (!hasPlaybackStartedThisSession && loaderEl && loaderEl.classList.contains('is-active') && loaderEl.classList.contains('is-initial')) {
+        return;
+    }
+    showPlayerLoading(
+        hasPlaybackStartedThisSession ? 'buffering' : 'initial',
+        article,
+        playbackSessionId,
+        currentActiveCandidate
+    );
+}
+
+function scheduleUnstartedLoaderCheck(playerToken, expectedSessionId, delayMs = 650) {
     if (loaderUnstartedGraceTimer) {
         clearTimeout(loaderUnstartedGraceTimer);
         loaderUnstartedGraceTimer = null;
@@ -1269,7 +1286,7 @@ function scheduleUnstartedLoaderCheck(playerToken, expectedSessionId) {
             hidePlayerLoading(expectedSessionId);
             isMainPlayerLoading = false;
         }
-    }, 2400);
+    }, delayMs);
 }
 
 function setModalWarningBanner(htmlMsg) {
@@ -1426,8 +1443,19 @@ function renderDirectIframeFallback(viewport, chosenCandidate, resumeSeconds, ar
                     if (!ytPlayer) {
                         isMainPlayerLoading = false;
                         hidePlayerLoading(activeSessionId);
+                    } else {
+                        try {
+                            const st = typeof ytPlayer.getPlayerState === 'function' ? ytPlayer.getPlayerState() : -1;
+                            if (st !== window.YT?.PlayerState?.BUFFERING) {
+                                isMainPlayerLoading = false;
+                                hidePlayerLoading(activeSessionId);
+                            }
+                        } catch (e) {
+                            isMainPlayerLoading = false;
+                            hidePlayerLoading(activeSessionId);
+                        }
                     }
-                }, 1400);
+                }, 300);
             }, { once: true });
         }
         if (window.YT && window.YT.Player && pendingAttachIframeSessionId === activeSessionId) {
@@ -1492,12 +1520,7 @@ function createMainPlayerEvents(playerToken) {
                     isMainPlayerLoading = false;
                     hidePlayerLoading(playbackSessionId);
                 } else if (state === window.YT.PlayerState.BUFFERING) {
-                    showPlayerLoading(
-                        hasPlaybackStartedThisSession ? 'buffering' : 'initial',
-                        currentModalArticle,
-                        playbackSessionId,
-                        currentActiveCandidate
-                    );
+                    handleMainPlayerBuffering(currentModalArticle);
                 } else {
                     scheduleUnstartedLoaderCheck(playerToken, playbackSessionId);
                 }
@@ -1626,12 +1649,7 @@ function createMainPlayerEvents(playerToken) {
                     try { navigator.mediaSession.playbackState = 'playing'; } catch (e) {}
                 }
             } else if (event.data === window.YT.PlayerState.BUFFERING) {
-                showPlayerLoading(
-                    hasPlaybackStartedThisSession ? 'buffering' : 'initial',
-                    currentArt,
-                    playbackSessionId,
-                    currentActiveCandidate
-                );
+                handleMainPlayerBuffering(currentArt);
             } else if (event.data === window.YT.PlayerState.CUED) {
                 isMainPlayerLoading = false;
                 hidePlayerLoading(playbackSessionId);
@@ -1683,6 +1701,7 @@ function handleYouTubeApiAvailable() {
                     host: 'https://www.youtube-nocookie.com',
                     events: createMainPlayerEvents(playerToken)
                 });
+                scheduleUnstartedLoaderCheck(playerToken, playbackSessionId, 650);
             } catch (e) {}
         }
     }
@@ -2649,16 +2668,11 @@ export function initPlayer() {
             if (checkObserver) checkObserver.observe(cardElem);
         },
         onCardPointerDown() {
-            initialProbeUnlockTime = Math.max(initialProbeUnlockTime, Date.now() + 1500);
+            initialProbeUnlockTime = Math.max(initialProbeUnlockTime, Date.now() + 2500);
             stopAllProbeWorkers();
         },
-        onCardHover(id) {
-            if (currentModalArticle || isMainPlayerLoading) return;
-            const article = getArticleById(id);
-            if (article && article.videoId) {
-                verifiedVideos.add(article.id);
-                resolveArticleLinks(article, 'high', null).catch(() => {});
-            }
+        onCardHover() {
+            // Avoid spawning hidden background probe iframes right as user aims to click
         },
         onClearPendingQueue: clearLowPriorityQueue
     });

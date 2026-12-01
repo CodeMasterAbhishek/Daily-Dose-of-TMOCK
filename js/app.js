@@ -1,7 +1,7 @@
 import { didLastEpisodesFetchFail, fetchNewsData, fetchStorylines } from './api.js?v=68';
 import { refreshAllRenderedCards, renderArticles, renderStorylinesGrid } from './feed.js?v=68';
 import { initHistoryView, renderWatchHistoryView } from './history.js?v=68';
-import { initPlayer, playEpisodeByParam } from './player.js?v=69';
+import { initPlayer, playEpisodeByParam } from './player.js?v=70';
 import {
     initNamePromptModal,
     registerProfileHooks,
