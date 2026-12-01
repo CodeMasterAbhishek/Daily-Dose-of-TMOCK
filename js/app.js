@@ -1,16 +1,16 @@
-import { didLastEpisodesFetchFail, fetchNewsData, fetchStorylines } from './api.js?v=66';
-import { refreshAllRenderedCards, renderArticles, renderStorylinesGrid } from './feed.js?v=66';
-import { initHistoryView, renderWatchHistoryView } from './history.js?v=66';
-import { initPlayer, playEpisodeByParam } from './player.js?v=66';
-import { initNamePromptModal, registerProfileHooks, updateFanDashboard } from './profile.js?v=66';
+import { didLastEpisodesFetchFail, fetchNewsData, fetchStorylines } from './api.js?v=67';
+import { refreshAllRenderedCards, renderArticles, renderStorylinesGrid } from './feed.js?v=67';
+import { initHistoryView, renderWatchHistoryView } from './history.js?v=67';
+import { initPlayer, playEpisodeByParam } from './player.js?v=67';
+import { initNamePromptModal, registerProfileHooks, updateFanDashboard } from './profile.js?v=67';
 import {
     attachStorylineSearchContext,
     parseSearchQuery,
     scoreEpisodeSearch,
     scoreStorylineSearch,
     warmSearchIndexes
-} from './search.js?v=66';
-import { openStorylineShare } from './share.js?v=66';
+} from './search.js?v=67';
+import { openStorylineShare } from './share.js?v=67';
 import {
     getArticleByEpNumber,
     getCompletedWatchedList,
@@ -21,7 +21,7 @@ import {
     registerMasterArticles,
     registerMasterStorylines,
     toggleSaveEpisode
-} from './storage.js?v=66';
+} from './storage.js?v=67';
 import {
     attachImageFallbackHandler,
     EPISODE_FALLBACK_THUMB,
@@ -30,7 +30,7 @@ import {
     getRelativeTime,
     parseDurationSeconds,
     showCustomToast
-} from './utils.js?v=66';
+} from './utils.js?v=67';
 
 // Setup current year in footer
 const yearEl = document.getElementById('year');
@@ -105,6 +105,7 @@ const profileBtn = document.getElementById('profile-btn');
 
 // Main Initialization
 async function init() {
+    initSidebarNavigation();
     initPlayer();
     const navigateHomeEpisodes = () => {
         activeStorylineArc = null;
@@ -682,6 +683,38 @@ function bindEpRangeControls(track, prevBtn, nextBtn) {
     window.addEventListener('resize', updateEpRangeScrollButtons, { passive: true });
 }
 
+const CATEGORY_HEADING_META = {
+    storylines: { label: 'Storylines', sub: 'Curated full-arc playlists' },
+    recent: { label: 'Recent (3001+)', sub: 'Latest Gokuldham adventures' },
+    modern: { label: 'Modern (1501–3000)', sub: 'HD era classics & arcs' },
+    golden: { label: 'Golden (501–1500)', sub: 'Fan-favorite golden era' },
+    classic: { label: 'Classic (1–500)', sub: 'Original 2008–2010 episodes' }
+};
+
+function updateFeedViewHeading() {
+    const headingEl = document.getElementById('feed-view-heading');
+    const badgeEl = document.getElementById('feed-view-heading-badge');
+    const subEl = document.getElementById('feed-view-heading-sub');
+    if (!headingEl || !badgeEl || !subEl) return;
+
+    if (activeStorylineArc || currentCategory === 'all') {
+        headingEl.style.display = 'none';
+        return;
+    }
+
+    const meta = CATEGORY_HEADING_META[currentCategory];
+    if (!meta) {
+        headingEl.style.display = 'none';
+        return;
+    }
+
+    badgeEl.textContent = meta.label;
+    subEl.textContent = currentCategory === 'storylines' && allStorylines.length > 0
+        ? `${allStorylines.length} storyline arcs`
+        : meta.sub;
+    headingEl.style.display = 'flex';
+}
+
 function renderEpRangeStrip() {
     const strip = document.getElementById('ep-range-strip');
     const track = document.getElementById('ep-range-track');
@@ -690,8 +723,12 @@ function renderEpRangeStrip() {
     const shouldShow = !activeStorylineArc && currentCategory === 'all' && allArticles.length > 0;
     if (!shouldShow) {
         strip.style.display = 'none';
+        updateFeedViewHeading();
         return;
     }
+
+    const headingEl = document.getElementById('feed-view-heading');
+    if (headingEl) headingEl.style.display = 'none';
 
     const prevBtn = document.getElementById('ep-range-prev');
     const nextBtn = document.getElementById('ep-range-next');
@@ -736,6 +773,11 @@ function renderEpRangeStrip() {
 function renderPage(append = false) {
     if (!append) {
         window.scrollTo(0, 0);
+    }
+
+    const feedFilterBar = document.getElementById('feed-filter-bar');
+    if (feedFilterBar) {
+        feedFilterBar.style.display = activeStorylineArc ? 'none' : 'flex';
     }
 
     const sortDropdownContainer = document.getElementById('sort-dropdown-container');
@@ -919,9 +961,91 @@ function switchTopView(targetId, activeNavBtn = null) {
     }
 }
 
+function closeSidebarDrawer() {
+    const sidebar = document.getElementById('yt-sidebar');
+    const backdrop = document.getElementById('yt-sidebar-backdrop');
+    if (sidebar) sidebar.classList.remove('is-drawer-open');
+    if (backdrop) backdrop.classList.remove('is-active');
+}
+
+function initSidebarNavigation() {
+    const sidebar = document.getElementById('yt-sidebar');
+    const toggleBtn = document.getElementById('sidebar-toggle-btn');
+    const closeBtn = document.getElementById('yt-drawer-close-btn');
+    const backdrop = document.getElementById('yt-sidebar-backdrop');
+    if (!sidebar || !toggleBtn) return;
+
+    try {
+        if (localStorage.getItem('tmkoc_sidebar_collapsed') === 'true') {
+            document.body.classList.add('sidebar-collapsed');
+            toggleBtn.setAttribute('aria-expanded', 'false');
+        }
+    } catch (e) {}
+
+    const isOverlayMode = () => window.innerWidth <= 1024 || document.body.classList.contains('is-watch-open');
+
+    toggleBtn.addEventListener('click', () => {
+        if (isOverlayMode()) {
+            const willOpen = !sidebar.classList.contains('is-drawer-open');
+            sidebar.classList.toggle('is-drawer-open', willOpen);
+            if (backdrop) backdrop.classList.toggle('is-active', willOpen);
+            toggleBtn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+        } else {
+            const collapsed = document.body.classList.toggle('sidebar-collapsed');
+            toggleBtn.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+            try { localStorage.setItem('tmkoc_sidebar_collapsed', collapsed ? 'true' : 'false'); } catch (e) {}
+            setTimeout(updateEpRangeScrollButtons, 230);
+        }
+    });
+
+    closeBtn?.addEventListener('click', closeSidebarDrawer);
+    backdrop?.addEventListener('click', closeSidebarDrawer);
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && sidebar.classList.contains('is-drawer-open')) {
+            closeSidebarDrawer();
+        }
+    });
+
+    document.querySelectorAll('[data-profile-subtab]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+            const subTab = btn.getAttribute('data-profile-subtab');
+            closeSidebarDrawer();
+            switchTopView('profile-view', btn);
+            updateFanDashboard();
+            const targetTabBtn = subTab ? document.getElementById(`tab-btn-${subTab}`) : null;
+            if (targetTabBtn) {
+                targetTabBtn.click();
+            }
+        });
+    });
+
+    const headerEl = document.querySelector('header');
+    const searchBtn = document.getElementById('search-submit-btn');
+    const mobileSearchBackBtn = document.getElementById('mobile-search-back-btn');
+    if (headerEl && searchBtn && searchInput) {
+        searchBtn.addEventListener('click', (e) => {
+            if (window.innerWidth <= 640 && !headerEl.classList.contains('is-mobile-search-open')) {
+                e.preventDefault();
+                headerEl.classList.add('is-mobile-search-open');
+                setTimeout(() => searchInput.focus(), 20);
+            }
+        });
+        mobileSearchBackBtn?.addEventListener('click', () => {
+            headerEl.classList.remove('is-mobile-search-open');
+            searchInput.blur();
+        });
+        window.addEventListener('resize', () => {
+            if (window.innerWidth > 640) {
+                headerEl.classList.remove('is-mobile-search-open');
+            }
+        });
+    }
+}
+
 // Watch History, Leaderboard & Dedicated Profile Navigation
 if (historyBtn) {
     historyBtn.addEventListener('click', () => {
+        closeSidebarDrawer();
         switchTopView('history-view', historyBtn);
         renderWatchHistoryView();
     });
@@ -929,6 +1053,7 @@ if (historyBtn) {
 
 if (fanStatsBtn) {
     fanStatsBtn.addEventListener('click', () => {
+        closeSidebarDrawer();
         switchTopView('fan-dashboard-view', fanStatsBtn);
         updateFanDashboard();
     });
@@ -936,6 +1061,7 @@ if (fanStatsBtn) {
 
 if (profileBtn) {
     profileBtn.addEventListener('click', () => {
+        closeSidebarDrawer();
         switchTopView('profile-view', profileBtn);
         updateFanDashboard();
     });
@@ -1111,17 +1237,16 @@ if (sortDropdownContainer && sortTrigger && sortMenu) {
 const filterChips = document.querySelectorAll('.filters .chip');
 filterChips.forEach(chip => {
     chip.addEventListener('click', (e) => {
-        if (chip.id === 'fan-stats-btn') return;
+        const targetCategory = chip.getAttribute('data-category');
+        if (!targetCategory || chip.id === 'fan-stats-btn') return;
+        closeSidebarDrawer();
         switchTopView('episodes-view');
 
-        filterChips.forEach(c => c.classList.remove('active'));
-        if (historyBtn) historyBtn.classList.remove('active');
-        if (fanStatsBtn) fanStatsBtn.classList.remove('active');
-        if (profileBtn) profileBtn.classList.remove('active');
+        document.querySelectorAll('.chip, .yt-side-item').forEach(c => c.classList.remove('active'));
         chip.classList.add('active');
 
         activeStorylineArc = null;
-        currentCategory = chip.getAttribute('data-category');
+        currentCategory = targetCategory;
         if (currentCategory === 'all') {
             activeEpRange = null;
         }

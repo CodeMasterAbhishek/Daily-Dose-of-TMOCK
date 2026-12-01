@@ -33,15 +33,21 @@ h1, h2, h3, h4, h5, h6 {
 header {
   position: sticky;
   top: 0;
-  z-index: 100;
+  z-index: 200;
   background: var(--glass-bg);
   backdrop-filter: blur(20px);
   -webkit-backdrop-filter: blur(20px);
-  border-bottom: 1px solid var(--glass-border);
-  padding: var(--space-md) 0;
+  border-bottom: 1px solid var(--border-color);
+  height: 56px;
+  display: flex;
+  align-items: center;
 }
 
-.header-content {
+.header-content,
+.yt-header-content {
+  width: 100%;
+  max-width: 100%;
+  padding: 0 18px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -55,23 +61,25 @@ header {
   flex-shrink: 0;
 }
 
-.header-middle-wrap {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+.header-center-wrap {
+  flex: 1 1 auto;
+  max-width: 580px;
   min-width: 0;
+  display: flex;
+  justify-content: center;
+  margin: 0 auto;
 }
 
-header nav {
+.header-right-actions {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 6px;
   flex-shrink: 0;
 }
 
 .logo {
   font-family: var(--font-sans);
-  font-size: 1.35rem;
+  font-size: 1.25rem;
   font-weight: 800;
   letter-spacing: -0.03em;
   text-decoration: none;
@@ -86,29 +94,38 @@ header nav {
   color: var(--accent);
 }
 
-nav {
+/* YouTube App Shell: Sticky Left Sidebar + Main Column */
+.yt-app-shell {
   display: flex;
-  gap: var(--space-md);
-  align-items: center;
+  align-items: flex-start;
+  width: 100%;
+  min-height: calc(100vh - 56px);
 }
 
-.filters {
+.yt-main-column {
+  flex: 1 1 auto;
+  min-width: 0;
   display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-  margin: 0;
+  flex-direction: column;
+}
+
+.yt-feed-container.container {
+  width: 100%;
+  max-width: 100%;
+  margin: 1rem 0 0;
+  padding: 0 24px 36px;
 }
 
 main {
-  padding: var(--space-xl) 0;
+  padding: var(--space-lg) 0;
   min-height: calc(100vh - 200px);
 }
 
-/* Grid Layouts */
+/* Grid Layouts (3 crisp columns on desktop with sidebar open, 4 on wide/collapsed) */
 .news-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
-  gap: var(--space-xl);
+  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  gap: 24px 18px;
 }
 
 footer {
@@ -120,74 +137,32 @@ footer {
   font-size: 0.9rem;
 }
 
-/* Responsive Header: below 1200px, wrap middle search & filters cleanly to row 2 */
-@media (max-width: 1200px) {
-  .header-content {
-    flex-wrap: wrap;
-    row-gap: 12px;
-  }
-  .header-left-group {
-    order: 1;
-  }
-  header nav {
-    order: 2;
-    margin-left: auto;
-  }
-  .header-middle-wrap {
-    order: 3;
-    flex: 1 1 100%;
-    width: 100%;
-    max-width: 100%;
-    display: flex;
-    align-items: center;
+@media (max-width: 768px) {
+  .yt-header-content {
+    padding: 0 10px;
     gap: 8px;
   }
-  .filters {
-    flex: 1;
-    overflow-x: auto;
-    scrollbar-width: none;
-    -ms-overflow-style: none;
-    min-width: 0;
+  .logo {
+    font-size: 1.05rem;
   }
-  .filters::-webkit-scrollbar {
-    display: none;
+  .container,
+  .yt-feed-container.container {
+    padding: 0 14px 28px;
   }
-  .filters > * {
-    flex-shrink: 0;
-  }
-  .custom-dropdown {
-    flex-shrink: 0;
+  .news-grid {
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    gap: 18px 14px;
   }
 }
 
-@media (max-width: 768px) {
-  .container {
-    padding: 0 var(--space-md);
-  }
+@media (max-width: 560px) {
   .news-grid {
     grid-template-columns: 1fr;
   }
 }
 
-@media (max-width: 640px) {
-  header nav {
-    flex-wrap: wrap;
-    justify-content: flex-end;
-    max-width: 100%;
-    gap: 6px;
-  }
-}
-
 @media (max-width: 480px) {
-  .container {
-    padding: 0 var(--space-sm);
-  }
-  header nav {
-    gap: 6px;
-  }
-  .nav-pill-chip {
-    padding: 5px 9px !important;
-    font-size: 11px !important;
-    gap: 4px !important;
+  .header-right-actions {
+    gap: 2px;
   }
 }

@@ -1,7 +1,7 @@
 /**
  * Watch view player, YouTube IFrame API lifecycle, background geo-probe pool, watch-time tracker, and recommendations.
  */
-import { reportDeadLinkToCloud } from './supabase.js?v=66';
+import { reportDeadLinkToCloud } from './supabase.js?v=67';
 import {
     clearCommentError,
     collapseCommentComposer,
@@ -11,12 +11,12 @@ import {
     updateCommentInsertTimestampLabel,
     updateCommentSubmitButtonState,
     updateComposerIdentity
-} from './comments.js?v=66';
-import { registerFeedHooks, refreshAllSavedButtons, updateCardElementStatus } from './feed.js?v=66';
-import { openSaveToPlaylistModal } from './playlists-ui.js?v=66';
-import { registerProfileWatchChecker, selectAndPersistAvatar, syncCurrentUserStats, updateFanDashboard } from './profile.js?v=66';
-import { initReactions, loadEpisodeReactions } from './reactions.js?v=66';
-import { initShare, resetShareModalState, updateShareTimestampLabel } from './share.js?v=66';
+} from './comments.js?v=67';
+import { registerFeedHooks, refreshAllSavedButtons, updateCardElementStatus } from './feed.js?v=67';
+import { openSaveToPlaylistModal } from './playlists-ui.js?v=67';
+import { registerProfileWatchChecker, selectAndPersistAvatar, syncCurrentUserStats, updateFanDashboard } from './profile.js?v=67';
+import { initReactions, loadEpisodeReactions } from './reactions.js?v=67';
+import { initShare, resetShareModalState, updateShareTimestampLabel } from './share.js?v=67';
 import {
     CLIP_DURATION_THRESHOLD_SECS,
     getArticleAvailabilityState,
@@ -51,14 +51,14 @@ import {
     STORAGE_LAST_OPENED,
     STORAGE_TIMESTAMPS,
     toggleSaveEpisode
-} from './storage.js?v=66';
+} from './storage.js?v=67';
 import {
     attachImageFallbackHandler,
     escapeHTML,
     formatTimestampShort,
     parseDurationSeconds,
     showCustomToast
-} from './utils.js?v=66';
+} from './utils.js?v=67';
 
 const DEFAULT_PAGE_TITLE = document.title || 'Daily Dose of TMKOC | Taarak Mehta Ka Ooltah Chashmah';
 const PROBE_POOL_SIZE = 3;
@@ -2227,6 +2227,11 @@ export function openCleanPlayer(article, options = {}) {
     if (historyView) historyView.style.display = 'none';
     if (watchView) watchView.style.display = 'block';
     if (headerBackBtn) headerBackBtn.style.display = 'inline-flex';
+    document.body.classList.add('is-watch-open');
+    const sb = document.getElementById('yt-sidebar');
+    const sbBackdrop = document.getElementById('yt-sidebar-backdrop');
+    if (sb) sb.classList.remove('is-drawer-open');
+    if (sbBackdrop) sbBackdrop.classList.remove('is-active');
     document.body.style.overflow = 'auto';
 
     document.querySelectorAll('.chip').forEach((c) => c.classList.remove('active'));
@@ -2517,6 +2522,7 @@ window.closeCleanPlayer = function(closeOptions = {}) {
     const headerBackBtn = document.getElementById('watch-back-btn');
     if (watchView) watchView.style.display = 'none';
     if (headerBackBtn) headerBackBtn.style.display = 'none';
+    document.body.classList.remove('is-watch-open');
 
     const targetReturnView = returnViewAfterClose;
     returnViewAfterClose = 'episodes-view';
