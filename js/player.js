@@ -1,7 +1,7 @@
 /**
  * Watch view player, YouTube IFrame API lifecycle, background geo-probe pool, watch-time tracker, and recommendations.
  */
-import { reportDeadLinkToCloud } from './supabase.js?v=67';
+import { reportDeadLinkToCloud } from './supabase.js?v=68';
 import {
     clearCommentError,
     collapseCommentComposer,
@@ -11,12 +11,12 @@ import {
     updateCommentInsertTimestampLabel,
     updateCommentSubmitButtonState,
     updateComposerIdentity
-} from './comments.js?v=67';
-import { registerFeedHooks, refreshAllSavedButtons, updateCardElementStatus } from './feed.js?v=67';
-import { openSaveToPlaylistModal } from './playlists-ui.js?v=67';
-import { registerProfileWatchChecker, selectAndPersistAvatar, syncCurrentUserStats, updateFanDashboard } from './profile.js?v=67';
-import { initReactions, loadEpisodeReactions } from './reactions.js?v=67';
-import { initShare, resetShareModalState, updateShareTimestampLabel } from './share.js?v=67';
+} from './comments.js?v=68';
+import { registerFeedHooks, refreshAllSavedButtons, updateCardElementStatus } from './feed.js?v=68';
+import { openSaveToPlaylistModal } from './playlists-ui.js?v=68';
+import { registerProfileWatchChecker, selectAndPersistAvatar, syncCurrentUserStats, updateFanDashboard } from './profile.js?v=68';
+import { initReactions, loadEpisodeReactions } from './reactions.js?v=68';
+import { initShare, resetShareModalState, updateShareTimestampLabel } from './share.js?v=68';
 import {
     CLIP_DURATION_THRESHOLD_SECS,
     getArticleAvailabilityState,
@@ -51,14 +51,14 @@ import {
     STORAGE_LAST_OPENED,
     STORAGE_TIMESTAMPS,
     toggleSaveEpisode
-} from './storage.js?v=67';
+} from './storage.js?v=68';
 import {
     attachImageFallbackHandler,
     escapeHTML,
     formatTimestampShort,
     parseDurationSeconds,
     showCustomToast
-} from './utils.js?v=67';
+} from './utils.js?v=68';
 
 const DEFAULT_PAGE_TITLE = document.title || 'Daily Dose of TMKOC | Taarak Mehta Ka Ooltah Chashmah';
 const PROBE_POOL_SIZE = 3;
@@ -2219,14 +2219,15 @@ export function openCleanPlayer(article, options = {}) {
     const dashboardView = document.getElementById('fan-dashboard-view');
     const profileView = document.getElementById('profile-view');
     const historyView = document.getElementById('history-view');
+    const playlistsView = document.getElementById('playlists-view');
+    const savedView = document.getElementById('saved-view');
+    const likedView = document.getElementById('liked-view');
+    const momentsView = document.getElementById('moments-view');
     const watchView = document.getElementById('watch-view');
-    const headerBackBtn = document.getElementById('watch-back-btn');
-    if (episodesView) episodesView.style.display = 'none';
-    if (dashboardView) dashboardView.style.display = 'none';
-    if (profileView) profileView.style.display = 'none';
-    if (historyView) historyView.style.display = 'none';
+    [episodesView, dashboardView, profileView, historyView, playlistsView, savedView, likedView, momentsView].forEach((el) => {
+        if (el) el.style.display = 'none';
+    });
     if (watchView) watchView.style.display = 'block';
-    if (headerBackBtn) headerBackBtn.style.display = 'inline-flex';
     document.body.classList.add('is-watch-open');
     const sb = document.getElementById('yt-sidebar');
     const sbBackdrop = document.getElementById('yt-sidebar-backdrop');
@@ -2519,51 +2520,44 @@ window.closeCleanPlayer = function(closeOptions = {}) {
     setSleepMenuOpen(false);
     resetSleepTimer();
     const watchView = document.getElementById('watch-view');
-    const headerBackBtn = document.getElementById('watch-back-btn');
     if (watchView) watchView.style.display = 'none';
-    if (headerBackBtn) headerBackBtn.style.display = 'none';
     document.body.classList.remove('is-watch-open');
 
     const targetReturnView = returnViewAfterClose;
     returnViewAfterClose = 'episodes-view';
 
     if (!closeOptions.skipScrollRestore) {
-        const episodesView = document.getElementById('episodes-view');
-        const dashboardView = document.getElementById('fan-dashboard-view');
-        const profileView = document.getElementById('profile-view');
-        const historyView = document.getElementById('history-view');
-        const historyBtn = document.getElementById('history-btn');
-        const profileBtn = document.getElementById('profile-btn');
+        const subViews = [
+            'history-view',
+            'playlists-view',
+            'saved-view',
+            'liked-view',
+            'moments-view',
+            'fan-dashboard-view',
+            'profile-view'
+        ];
+        const isReturningSubView = subViews.includes(targetReturnView) && Boolean(document.getElementById(targetReturnView));
+        const activeViewId = isReturningSubView ? targetReturnView : 'episodes-view';
 
-        if (targetReturnView === 'history-view' && historyView) {
-            if (episodesView) episodesView.style.display = 'none';
-            if (dashboardView) dashboardView.style.display = 'none';
-            if (profileView) profileView.style.display = 'none';
-            historyView.style.display = 'block';
-            document.querySelectorAll('.chip').forEach((c) => c.classList.remove('active'));
-            if (historyBtn) historyBtn.classList.add('active');
-            window.scrollTo({ top: savedFeedScrollY || 0, behavior: 'auto' });
-        } else if (targetReturnView === 'profile-view' && profileView) {
-            if (episodesView) episodesView.style.display = 'none';
-            if (dashboardView) dashboardView.style.display = 'none';
-            if (historyView) historyView.style.display = 'none';
-            profileView.style.display = 'block';
-            document.querySelectorAll('.chip').forEach((c) => c.classList.remove('active'));
-            if (profileBtn) profileBtn.classList.add('active');
-            updateFanDashboard();
-            window.scrollTo({ top: savedFeedScrollY || 0, behavior: 'auto' });
+        ['episodes-view', ...subViews].forEach((id) => {
+            const el = document.getElementById(id);
+            if (el) el.style.display = id === activeViewId ? 'block' : 'none';
+        });
+
+        document.querySelectorAll('.chip, .yt-side-item').forEach((c) => c.classList.remove('active'));
+        if (isReturningSubView) {
+            const navBtn = document.querySelector(`[data-nav-view="${activeViewId}"]`);
+            if (navBtn) navBtn.classList.add('active');
+            if (activeViewId === 'profile-view' || activeViewId === 'fan-dashboard-view' || activeViewId === 'playlists-view' || activeViewId === 'saved-view' || activeViewId === 'liked-view' || activeViewId === 'moments-view') {
+                updateFanDashboard();
+            }
         } else {
-            if (episodesView) episodesView.style.display = 'block';
-            if (dashboardView) dashboardView.style.display = 'none';
-            if (profileView) profileView.style.display = 'none';
-            if (historyView) historyView.style.display = 'none';
             const savedCategory = sessionStorage.getItem('currentCategory') || 'all';
             document.querySelectorAll('.filters .chip').forEach((c) => {
                 c.classList.toggle('active', c.getAttribute('data-category') === savedCategory);
             });
-            if (historyBtn) historyBtn.classList.remove('active');
-            window.scrollTo({ top: savedFeedScrollY || 0, behavior: 'auto' });
         }
+        window.scrollTo({ top: savedFeedScrollY || 0, behavior: 'auto' });
     }
 
     stopActiveWatchTracker();

@@ -703,8 +703,8 @@ a:focus-visible {
 
 /* YouTube Top Search Bar & Header Controls */
 .yt-menu-btn {
-  width: 38px;
-  height: 38px;
+  width: 40px;
+  height: 40px;
   border-radius: 50%;
   border: none;
   background: transparent;
@@ -1761,16 +1761,25 @@ a:focus-visible {
   padding: 0 clamp(16px, 1.8vw, 28px) 48px;
 }
 
+.yt-watch-top-bar {
+  display: flex;
+  align-items: center;
+  margin-bottom: 12px;
+}
+
 .yt-header-back-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 34px;
-  height: 34px;
-  border-radius: 50%;
+  gap: 6px;
+  height: 32px;
+  padding: 0 14px 0 10px;
+  border-radius: 9999px;
   border: none;
-  background: rgba(0, 0, 0, 0.06);
+  background: rgba(0, 0, 0, 0.07);
   color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 600;
   cursor: pointer;
   flex-shrink: 0;
   transition: background-color 0.16s ease, transform 0.14s ease;
@@ -4474,22 +4483,18 @@ a:focus-visible {
   }
 }
 
-/* Off-Canvas Drawer Mode on Watch Page OR Screens <= 1024px */
+/* Off-Canvas Drawer Mode on Watch Page OR Screens <= 1024px (stays cleanly below sticky 56px header) */
 body.is-watch-open .yt-sidebar {
   position: fixed;
-  top: 0;
+  top: 56px;
   left: 0;
   bottom: 0;
-  height: 100vh;
+  height: calc(100vh - 56px);
   width: 240px;
   z-index: 1100;
   transform: translateX(-105%);
   box-shadow: none;
   border-right: 1px solid var(--border-color);
-}
-
-body.is-watch-open .yt-sidebar .yt-sidebar__drawer-head {
-  display: flex;
 }
 
 body.is-watch-open .yt-sidebar.is-drawer-open {
@@ -4500,7 +4505,10 @@ body.is-watch-open .yt-sidebar.is-drawer-open {
 body.is-watch-open .yt-sidebar-backdrop.is-active {
   display: block;
   position: fixed;
-  inset: 0;
+  top: 56px;
+  left: 0;
+  right: 0;
+  bottom: 0;
   background: rgba(0, 0, 0, 0.5);
   z-index: 1090;
 }
@@ -4508,18 +4516,15 @@ body.is-watch-open .yt-sidebar-backdrop.is-active {
 @media (max-width: 1024px) {
   .yt-sidebar {
     position: fixed;
-    top: 0;
+    top: 56px;
     left: 0;
     bottom: 0;
-    height: 100vh;
+    height: calc(100vh - 56px);
     width: 240px;
     z-index: 1100;
     transform: translateX(-105%);
     box-shadow: none;
     border-right: 1px solid var(--border-color);
-  }
-  .yt-sidebar__drawer-head {
-    display: flex;
   }
   .yt-sidebar.is-drawer-open {
     transform: translateX(0);
@@ -4528,10 +4533,22 @@ body.is-watch-open .yt-sidebar-backdrop.is-active {
   .yt-sidebar-backdrop.is-active {
     display: block;
     position: fixed;
-    inset: 0;
+    top: 56px;
+    left: 0;
+    right: 0;
+    bottom: 0;
     background: rgba(0, 0, 0, 0.5);
     z-index: 1090;
   }
+}
+
+.yt-library-controls {
+  justify-content: flex-end;
+  padding-top: 2px;
+}
+
+.yt-page-head {
+  padding-bottom: 12px;
 }
 
 /* Top Feed Filter & Sort Bar (Chip Strip + Sort Dropdown) */

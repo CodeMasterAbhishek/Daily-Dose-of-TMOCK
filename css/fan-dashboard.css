@@ -706,9 +706,9 @@
 
 /* ---- Entrance Animations ---- */
 .dash-animate {
-  opacity: 0;
-  transform: translateY(16px);
-  animation: dashFadeIn 0.5s ease forwards;
+  opacity: 0.35;
+  transform: translateY(6px);
+  animation: dashFadeIn 0.18s cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
 }
 
 @keyframes dashFadeIn {
@@ -1651,6 +1651,7 @@
   gap: 40px;
   align-items: start;
   padding-top: 6px;
+  margin-top: 22px;
 }
 
 .profile-stats-col {

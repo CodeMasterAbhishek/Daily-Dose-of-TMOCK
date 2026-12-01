@@ -35,15 +35,15 @@
     
     <!-- CSS -->
     <link rel="stylesheet" href="css/variables.css?v=1.0.3">
-    <link rel="stylesheet" href="css/layout.css?v=1.0.6">
-    <link rel="stylesheet" href="css/style.css?v=1.0.32">
-    <link rel="stylesheet" href="css/fan-dashboard.css?v=1.0.17">
+    <link rel="stylesheet" href="css/layout.css?v=1.0.7">
+    <link rel="stylesheet" href="css/style.css?v=1.0.33">
+    <link rel="stylesheet" href="css/fan-dashboard.css?v=1.0.19">
 </head>
 <body>
 
     <header class="yt-top-header">
         <div class="header-content yt-header-content">
-            <!-- Left Group: Sidebar Toggle + Watch Back Button + Logo -->
+            <!-- Left Group: Locked Hamburger + Logo (Never shifts on toggle or navigation) -->
             <div class="header-left-group">
                 <button type="button" id="sidebar-toggle-btn" class="yt-menu-btn" aria-label="Toggle navigation menu" aria-expanded="true" title="Toggle navigation menu">
                     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -51,9 +51,6 @@
                         <line x1="3" y1="12" x2="21" y2="12"></line>
                         <line x1="3" y1="18" x2="21" y2="18"></line>
                     </svg>
-                </button>
-                <button type="button" id="watch-back-btn" class="yt-header-back-btn" style="display: none;" title="Back to Episodes" aria-label="Back to Episodes">
-                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"></line><polyline points="12 19 5 12 12 5"></polyline></svg>
                 </button>
                 <a href="#" class="logo">
                     Daily Dose of <small class="logo-sub" style="font-size: 10px; background: var(--text-primary); color: var(--bg-primary); padding: 2px 6px; border-radius: 4px; font-weight: 800; letter-spacing: 0.5px; margin-left: 2px;">TMKOC</small>
@@ -93,17 +90,6 @@
 
     <div id="yt-app-shell" class="yt-app-shell">
         <aside id="yt-sidebar" class="yt-sidebar" aria-label="Primary Navigation">
-            <div class="yt-sidebar__drawer-head">
-                <button type="button" id="yt-drawer-close-btn" class="yt-menu-btn" aria-label="Close navigation menu">
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <line x1="3" y1="6" x2="21" y2="6"></line>
-                        <line x1="3" y1="12" x2="21" y2="12"></line>
-                        <line x1="3" y1="18" x2="21" y2="18"></line>
-                    </svg>
-                </button>
-                <span class="logo">Daily Dose of <small class="logo-sub" style="font-size: 10px; background: var(--text-primary); color: var(--bg-primary); padding: 2px 6px; border-radius: 4px; font-weight: 800; letter-spacing: 0.5px; margin-left: 2px;">TMKOC</small></span>
-            </div>
-
             <nav class="yt-sidebar__nav">
                 <section class="filters yt-sidebar__group" aria-label="Primary sections">
                     <button type="button" class="chip yt-side-item active" data-category="all" title="All Episodes">
@@ -120,29 +106,25 @@
 
                 <section class="yt-sidebar__group" aria-label="You">
                     <div class="yt-sidebar__heading">You</div>
-                    <button type="button" id="history-btn" class="chip yt-side-item" title="Watch History">
+                    <button type="button" id="history-btn" class="chip yt-side-item" data-nav-view="history-view" title="Watch History">
                         <svg class="yt-side-item__icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
                         <span class="yt-side-item__label">History</span>
                     </button>
-                    <button type="button" class="chip yt-side-item yt-side-item--secondary" data-profile-subtab="playlists" title="Custom Playlists">
+                    <button type="button" id="playlists-btn" class="chip yt-side-item" data-nav-view="playlists-view" title="Custom Playlists">
                         <svg class="yt-side-item__icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="8" y1="6" x2="21" y2="6"></line><line x1="8" y1="12" x2="21" y2="12"></line><line x1="8" y1="18" x2="15" y2="18"></line><polygon points="19 14 23 17 19 20 19 14" fill="currentColor" stroke="none"></polygon></svg>
                         <span class="yt-side-item__label">Playlists</span>
                     </button>
-                    <button type="button" class="chip yt-side-item yt-side-item--secondary" data-profile-subtab="saved" title="Saved Episodes">
+                    <button type="button" id="saved-btn" class="chip yt-side-item" data-nav-view="saved-view" title="Watch Later">
                         <svg class="yt-side-item__icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path></svg>
-                        <span class="yt-side-item__label">Saved</span>
+                        <span class="yt-side-item__label">Watch later</span>
                     </button>
-                    <button type="button" class="chip yt-side-item yt-side-item--secondary" data-profile-subtab="liked" title="Liked Episodes">
+                    <button type="button" id="liked-btn" class="chip yt-side-item yt-side-item--secondary" data-nav-view="liked-view" title="Liked Episodes">
                         <svg class="yt-side-item__icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 9V5a3 3 0 0 0-3-3l-4 9v11h11.28a2 2 0 0 0 2-1.7l1.38-9a2 2 0 0 0-2-2.3zM7 22H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h3"></path></svg>
-                        <span class="yt-side-item__label">Liked</span>
+                        <span class="yt-side-item__label">Liked episodes</span>
                     </button>
-                    <button type="button" id="fan-stats-btn" class="chip yt-side-item" title="Leaderboard">
-                        <svg class="yt-side-item__icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"></path><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"></path><path d="M4 22h16"></path><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"></path><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"></path><path d="M18 2H6v7a6 6 0 0 0 12 0V2z"></path></svg>
-                        <span class="yt-side-item__label">Leaderboard</span>
-                    </button>
-                    <button type="button" id="profile-btn" class="chip yt-side-item" title="My Profile">
-                        <svg class="yt-side-item__icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>
-                        <span class="yt-side-item__label">Profile</span>
+                    <button type="button" id="moments-btn" class="chip yt-side-item yt-side-item--secondary" data-nav-view="moments-view" title="Saved Moments">
+                        <svg class="yt-side-item__icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"></path><line x1="4" y1="22" x2="4" y2="15"></line></svg>
+                        <span class="yt-side-item__label">Moments</span>
                     </button>
                 </section>
 
@@ -165,6 +147,20 @@
                     <button type="button" class="chip yt-side-item yt-side-item--secondary" data-category="classic" title="Classic Era (EP 1–500)">
                         <svg class="yt-side-item__icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path></svg>
                         <span class="yt-side-item__label">Classic (1–500)</span>
+                    </button>
+                </section>
+
+                <hr class="yt-sidebar__divider" aria-hidden="true">
+
+                <section class="yt-sidebar__group" aria-label="Account &amp; Community">
+                    <div class="yt-sidebar__heading">Community</div>
+                    <button type="button" id="fan-stats-btn" class="chip yt-side-item yt-side-item--secondary" data-nav-view="fan-dashboard-view" title="Leaderboard">
+                        <svg class="yt-side-item__icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"></path><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"></path><path d="M4 22h16"></path><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"></path><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"></path><path d="M18 2H6v7a6 6 0 0 0 12 0V2z"></path></svg>
+                        <span class="yt-side-item__label">Leaderboard</span>
+                    </button>
+                    <button type="button" id="profile-btn" class="chip yt-side-item" data-nav-view="profile-view" title="Fan Profile &amp; Stats">
+                        <svg class="yt-side-item__icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>
+                        <span class="yt-side-item__label">Profile</span>
                     </button>
                 </section>
             </nav>
@@ -330,6 +326,12 @@
 
     <!-- Full-Page YouTube-Style Watch View (Hidden by default) -->
     <section id="watch-view" class="yt-watch-page" style="display: none;" aria-label="Episode Player">
+        <div class="yt-watch-top-bar">
+            <button type="button" id="watch-back-btn" class="yt-header-back-btn" title="Back to Episodes" aria-label="Back to Episodes">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="19" y1="12" x2="5" y2="12"></line><polyline points="12 19 5 12 12 5"></polyline></svg>
+                <span>Back</span>
+            </button>
+        </div>
         <div class="yt-watch-layout">
             <!-- Left Primary Column: Player, Title/Actions, Description, Comments -->
             <div class="yt-watch-primary">
@@ -573,152 +575,158 @@
                 </div>
             </div>
 
-            <!-- Instagram / YouTube Profile Library Tabs -->
-            <div class="profile-tabs dash-animate" role="tablist" aria-label="Profile sections">
-                <button type="button" id="tab-btn-saved" class="profile-tab active" data-profile-tab="saved" role="tab" aria-selected="true" aria-controls="profile-tab-saved">
-                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path></svg>
-                    <span>Saved</span>
-                    <span id="profile-tab-count-saved" class="profile-tab__count">0</span>
-                </button>
-                <button type="button" id="tab-btn-playlists" class="profile-tab" data-profile-tab="playlists" role="tab" aria-selected="false" aria-controls="profile-tab-playlists">
-                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="8" y1="6" x2="21" y2="6"></line><line x1="8" y1="12" x2="21" y2="12"></line><line x1="8" y1="18" x2="15" y2="18"></line><polygon points="19 14 23 17 19 20 19 14"></polygon></svg>
-                    <span>Playlists</span>
-                    <span id="profile-tab-count-playlists" class="profile-tab__count">0</span>
-                </button>
-                <button type="button" id="tab-btn-moments" class="profile-tab" data-profile-tab="moments" role="tab" aria-selected="false" aria-controls="profile-tab-moments">
-                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
-                    <span>Moments</span>
-                    <span id="profile-tab-count-moments" class="profile-tab__count">0</span>
-                </button>
-                <button type="button" id="tab-btn-liked" class="profile-tab" data-profile-tab="liked" role="tab" aria-selected="false" aria-controls="profile-tab-liked">
-                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 9V5a3 3 0 0 0-3-3l-4 9v11h11.28a2 2 0 0 0 2-1.7l1.38-9a2 2 0 0 0-2-2.3zM7 22H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h3"></path></svg>
-                    <span>Liked</span>
-                    <span id="profile-tab-count-liked" class="profile-tab__count">0</span>
-                </button>
-                <button type="button" id="tab-btn-stats" class="profile-tab" data-profile-tab="stats" role="tab" aria-selected="false" aria-controls="profile-tab-stats">
-                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="20" x2="18" y2="10"></line><line x1="12" y1="20" x2="12" y2="4"></line><line x1="6" y1="20" x2="6" y2="14"></line></svg>
-                    <span>Stats<span class="profile-tab__suffix"> &amp; Badge</span></span>
-                </button>
-            </div>
-
-            <!-- Tab 1: Saved (Watch Later) -->
-            <div id="profile-tab-saved" class="profile-tab-panel" role="tabpanel" aria-labelledby="tab-btn-saved">
-                <div id="saved-toolbar" class="profile-subbar" style="display: none;">
-                    <div class="profile-subbar__left">
-                        <span id="saved-count" class="profile-subbar__count">0 saved episodes</span>
-                        <button type="button" id="saved-play-all-btn" class="ig-action-btn ig-action-btn--primary profile-play-all-btn">
-                            <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
-                            Play All
-                        </button>
+            <!-- Profile Stats & Badge (Directly shown without hiding library sections inside Profile) -->
+            <div class="profile-stats-grid">
+                <!-- Watch Breakdown -->
+                <div class="profile-stats-col dash-animate">
+                    <div class="profile-section-head">
+                        <h3 class="profile-section-title">Watch Breakdown</h3>
                     </div>
-                    <div class="search-input-wrapper history-search-wrap">
-                        <svg class="search-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
-                        <input type="text" id="saved-search-input" placeholder="Filter saved episodes..." aria-label="Filter saved episodes">
+                    <div class="quick-stats-list">
+                        <div class="qs-row">
+                            <span class="qs-row__label">Full Episodes</span>
+                            <span id="qs-episodes" class="qs-row__value">0</span>
+                        </div>
+                        <div class="qs-row">
+                            <span class="qs-row__label">Completed Clips</span>
+                            <span id="qs-shorts" class="qs-row__value">0</span>
+                        </div>
+                        <div class="qs-row">
+                            <span class="qs-row__label">Unique Started</span>
+                            <span id="qs-unique" class="qs-row__value">0</span>
+                        </div>
+                        <div class="qs-row">
+                            <span class="qs-row__label">Total Watch Time</span>
+                            <span id="qs-watch-time" class="qs-row__value">0 hrs</span>
+                        </div>
+                        <div class="qs-row">
+                            <span class="qs-row__label">Current Streak</span>
+                            <span id="qs-streak" class="qs-row__value">0 days</span>
+                        </div>
+                        <div class="qs-row">
+                            <span class="qs-row__label">Fan Level</span>
+                            <span id="qs-level" class="qs-row__value">Gokuldham Resident</span>
+                        </div>
+                    </div>
+                    <div id="qs-progress-box" class="qs-progress-box">
+                        <div class="qs-progress-head">
+                            <span id="qs-next-label" class="qs-progress-label">Next rank progress</span>
+                            <span id="qs-next-count" class="qs-progress-count">0 / 51</span>
+                        </div>
+                        <div class="qs-progress-track">
+                            <div id="qs-next-bar" class="qs-progress-fill" style="width: 0%;"></div>
+                        </div>
                     </div>
                 </div>
-                <div id="saved-list"></div>
-            </div>
 
-            <!-- Tab 2: Custom Playlists -->
-            <div id="profile-tab-playlists" class="profile-tab-panel" role="tabpanel" aria-labelledby="tab-btn-playlists" style="display: none;">
-                <div id="playlists-subbar" class="profile-subbar">
-                    <span id="playlists-count" class="profile-subbar__count">0 custom playlists</span>
+                <!-- Superfan Status Card -->
+                <div class="profile-stats-col profile-stats-col--aside dash-animate fan-portability-card">
+                    <div class="profile-section-head">
+                        <h3 class="profile-section-title">Superfan Status Card</h3>
+                    </div>
+                    <div class="fan-cert-box">
+                        <p class="fan-cert-desc">Export your personalized Gokuldham watch summary as a crisp 1080×1920 certificate for WhatsApp Status or Instagram Stories.</p>
+                        <p class="fan-cert-meta">Includes your character avatar, fan level, total episodes, watch hours, and streak.</p>
+                        <div class="fan-cert-actions">
+                            <button type="button" id="download-fan-card-btn" class="ig-action-btn ig-action-btn--primary">
+                                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+                                Download PNG
+                            </button>
+                            <button type="button" id="preview-fan-card-btn" class="ig-action-btn ig-action-btn--secondary" title="Preview certificate before downloading">Preview</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Dedicated Playlists View (YouTube /feed/playlists style) -->
+    <section id="playlists-view" class="container" style="display: none; margin-top: 2rem; padding-bottom: 4rem;" aria-label="Playlists">
+        <div class="history-page">
+            <div id="playlists-subbar" class="history-toolbar dash-animate">
+                <div class="history-toolbar__head yt-page-head">
+                    <div>
+                        <h2 class="history-toolbar__title">Playlists</h2>
+                        <span id="playlists-count" class="history-toolbar__count">0 custom playlists</span>
+                    </div>
                     <button type="button" id="create-playlist-btn" class="ig-action-btn ig-action-btn--primary">
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
                         New Playlist
                     </button>
                 </div>
-                <div id="playlists-content"></div>
             </div>
+            <div id="playlists-content"></div>
+        </div>
+    </section>
 
-            <!-- Tab 3: Saved Timestamp Moments -->
-            <div id="profile-tab-moments" class="profile-tab-panel" role="tabpanel" aria-labelledby="tab-btn-moments" style="display: none;">
-                <div id="moments-toolbar" class="profile-subbar" style="display: none;">
-                    <span id="moments-count" class="profile-subbar__count">0 saved moments</span>
+    <!-- Dedicated Watch Later / Saved Episodes View -->
+    <section id="saved-view" class="container" style="display: none; margin-top: 2rem; padding-bottom: 4rem;" aria-label="Watch Later">
+        <div class="history-page">
+            <div id="saved-toolbar" class="history-toolbar dash-animate">
+                <div class="history-toolbar__head">
+                    <div>
+                        <h2 class="history-toolbar__title">Watch later</h2>
+                        <span id="saved-count" class="history-toolbar__count">0 saved episodes</span>
+                    </div>
+                    <button type="button" id="saved-play-all-btn" class="ig-action-btn ig-action-btn--primary profile-play-all-btn">
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
+                        Play all
+                    </button>
+                </div>
+                <div id="saved-controls" class="history-toolbar__controls yt-library-controls">
                     <div class="search-input-wrapper history-search-wrap">
                         <svg class="search-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
-                        <input type="text" id="moments-search-input" placeholder="Filter moments or notes..." aria-label="Filter saved moments">
+                        <input type="text" id="saved-search-input" placeholder="Filter saved episodes..." aria-label="Filter saved episodes">
                     </div>
                 </div>
-                <div id="moments-list"></div>
             </div>
+            <div id="saved-list"></div>
+        </div>
+    </section>
 
-            <!-- Tab 4: Liked Episodes -->
-            <div id="profile-tab-liked" class="profile-tab-panel" role="tabpanel" aria-labelledby="tab-btn-liked" style="display: none;">
-                <div id="liked-toolbar" class="profile-subbar" style="display: none;">
-                    <span id="liked-count" class="profile-subbar__count">0 liked episodes</span>
+    <!-- Dedicated Liked Episodes View -->
+    <section id="liked-view" class="container" style="display: none; margin-top: 2rem; padding-bottom: 4rem;" aria-label="Liked Episodes">
+        <div class="history-page">
+            <div id="liked-toolbar" class="history-toolbar dash-animate">
+                <div class="history-toolbar__head">
+                    <div>
+                        <h2 class="history-toolbar__title">Liked episodes</h2>
+                        <span id="liked-count" class="history-toolbar__count">0 liked episodes</span>
+                    </div>
+                    <button type="button" id="liked-play-all-btn" class="ig-action-btn ig-action-btn--primary profile-play-all-btn">
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
+                        Play all
+                    </button>
+                </div>
+                <div id="liked-controls" class="history-toolbar__controls yt-library-controls">
                     <div class="search-input-wrapper history-search-wrap">
                         <svg class="search-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
                         <input type="text" id="liked-search-input" placeholder="Filter liked episodes..." aria-label="Filter liked episodes">
                     </div>
                 </div>
-                <div id="liked-list"></div>
             </div>
+            <div id="liked-list"></div>
+        </div>
+    </section>
 
-                    <!-- Tab 3: Stats & Superfan Badge -->
-            <div id="profile-tab-stats" class="profile-tab-panel" role="tabpanel" aria-labelledby="tab-btn-stats" style="display: none;">
-                <div class="profile-stats-grid">
-                    <!-- Watch Breakdown -->
-                    <div class="profile-stats-col dash-animate">
-                        <div class="profile-section-head">
-                            <h3 class="profile-section-title">Watch Breakdown</h3>
-                        </div>
-                        <div class="quick-stats-list">
-                            <div class="qs-row">
-                                <span class="qs-row__label">Full Episodes</span>
-                                <span id="qs-episodes" class="qs-row__value">0</span>
-                            </div>
-                            <div class="qs-row">
-                                <span class="qs-row__label">Completed Clips</span>
-                                <span id="qs-shorts" class="qs-row__value">0</span>
-                            </div>
-                            <div class="qs-row">
-                                <span class="qs-row__label">Unique Started</span>
-                                <span id="qs-unique" class="qs-row__value">0</span>
-                            </div>
-                            <div class="qs-row">
-                                <span class="qs-row__label">Total Watch Time</span>
-                                <span id="qs-watch-time" class="qs-row__value">0 hrs</span>
-                            </div>
-                            <div class="qs-row">
-                                <span class="qs-row__label">Current Streak</span>
-                                <span id="qs-streak" class="qs-row__value">0 days</span>
-                            </div>
-                            <div class="qs-row">
-                                <span class="qs-row__label">Fan Level</span>
-                                <span id="qs-level" class="qs-row__value">Gokuldham Resident</span>
-                            </div>
-                        </div>
-                        <div id="qs-progress-box" class="qs-progress-box">
-                            <div class="qs-progress-head">
-                                <span id="qs-next-label" class="qs-progress-label">Next rank progress</span>
-                                <span id="qs-next-count" class="qs-progress-count">0 / 51</span>
-                            </div>
-                            <div class="qs-progress-track">
-                                <div id="qs-next-bar" class="qs-progress-fill" style="width: 0%;"></div>
-                            </div>
-                        </div>
+    <!-- Dedicated Saved Moments View -->
+    <section id="moments-view" class="container" style="display: none; margin-top: 2rem; padding-bottom: 4rem;" aria-label="Saved Moments">
+        <div class="history-page">
+            <div id="moments-toolbar" class="history-toolbar dash-animate">
+                <div class="history-toolbar__head">
+                    <div>
+                        <h2 class="history-toolbar__title">Saved moments</h2>
+                        <span id="moments-count" class="history-toolbar__count">0 saved moments</span>
                     </div>
-
-                    <!-- Superfan Status Card -->
-                    <div class="profile-stats-col profile-stats-col--aside dash-animate fan-portability-card">
-                        <div class="profile-section-head">
-                            <h3 class="profile-section-title">Superfan Status Card</h3>
-                        </div>
-                        <div class="fan-cert-box">
-                            <p class="fan-cert-desc">Export your personalized Gokuldham watch summary as a crisp 1080×1920 certificate for WhatsApp Status or Instagram Stories.</p>
-                            <p class="fan-cert-meta">Includes your character avatar, fan level, total episodes, watch hours, and streak.</p>
-                            <div class="fan-cert-actions">
-                                <button type="button" id="download-fan-card-btn" class="ig-action-btn ig-action-btn--primary">
-                                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
-                                    Download PNG
-                                </button>
-                                <button type="button" id="preview-fan-card-btn" class="ig-action-btn ig-action-btn--secondary" title="Preview certificate before downloading">Preview</button>
-                            </div>
-                        </div>
+                </div>
+                <div id="moments-controls" class="history-toolbar__controls yt-library-controls">
+                    <div class="search-input-wrapper history-search-wrap">
+                        <svg class="search-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+                        <input type="text" id="moments-search-input" placeholder="Filter moments or notes..." aria-label="Filter saved moments">
                     </div>
                 </div>
             </div>
+            <div id="moments-list"></div>
         </div>
     </section>
 
@@ -1056,6 +1064,6 @@
     </div>
 
     <!-- Scripts -->
-    <script type="module" src="js/app.js?v=67"></script>
+    <script type="module" src="js/app.js?v=68"></script>
 </body>
 </html>

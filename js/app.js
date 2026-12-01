@@ -1,16 +1,21 @@
-import { didLastEpisodesFetchFail, fetchNewsData, fetchStorylines } from './api.js?v=67';
-import { refreshAllRenderedCards, renderArticles, renderStorylinesGrid } from './feed.js?v=67';
-import { initHistoryView, renderWatchHistoryView } from './history.js?v=67';
-import { initPlayer, playEpisodeByParam } from './player.js?v=67';
-import { initNamePromptModal, registerProfileHooks, updateFanDashboard } from './profile.js?v=67';
+import { didLastEpisodesFetchFail, fetchNewsData, fetchStorylines } from './api.js?v=68';
+import { refreshAllRenderedCards, renderArticles, renderStorylinesGrid } from './feed.js?v=68';
+import { initHistoryView, renderWatchHistoryView } from './history.js?v=68';
+import { initPlayer, playEpisodeByParam } from './player.js?v=68';
+import {
+    initNamePromptModal,
+    registerProfileHooks,
+    renderStandaloneLibraryView,
+    updateFanDashboard
+} from './profile.js?v=68';
 import {
     attachStorylineSearchContext,
     parseSearchQuery,
     scoreEpisodeSearch,
     scoreStorylineSearch,
     warmSearchIndexes
-} from './search.js?v=67';
-import { openStorylineShare } from './share.js?v=67';
+} from './search.js?v=68';
+import { openStorylineShare } from './share.js?v=68';
 import {
     getArticleByEpNumber,
     getCompletedWatchedList,
@@ -21,7 +26,7 @@ import {
     registerMasterArticles,
     registerMasterStorylines,
     toggleSaveEpisode
-} from './storage.js?v=67';
+} from './storage.js?v=68';
 import {
     attachImageFallbackHandler,
     EPISODE_FALLBACK_THUMB,
@@ -30,7 +35,7 @@ import {
     getRelativeTime,
     parseDurationSeconds,
     showCustomToast
-} from './utils.js?v=67';
+} from './utils.js?v=68';
 
 // Setup current year in footer
 const yearEl = document.getElementById('year');
@@ -122,7 +127,20 @@ async function init() {
         renderPage(false);
     };
     initHistoryView({ onBrowseEpisodes: navigateHomeEpisodes });
-    registerProfileHooks({ onBrowseEpisodes: navigateHomeEpisodes });
+    registerProfileHooks({
+        onBrowseEpisodes: navigateHomeEpisodes,
+        onOpenView: (viewId, opts = {}) => {
+            closeSidebarDrawer();
+            switchTopView(viewId);
+            if (viewId === 'history-view') {
+                renderWatchHistoryView();
+            } else if (['playlists-view', 'saved-view', 'liked-view', 'moments-view'].includes(viewId)) {
+                renderStandaloneLibraryView(viewId, opts);
+            } else {
+                updateFanDashboard();
+            }
+        }
+    });
     const filterChips = document.querySelectorAll('.chip');
     filterChips.forEach(c => c.classList.remove('active'));
     const activeChip = document.querySelector(`.chip[data-category="${currentCategory}"]`);
@@ -946,15 +964,27 @@ function initStorylinePlaylistControls() {
     });
 }
 
+const TOP_LEVEL_VIEW_IDS = [
+    'episodes-view',
+    'fan-dashboard-view',
+    'profile-view',
+    'history-view',
+    'playlists-view',
+    'saved-view',
+    'liked-view',
+    'moments-view'
+];
+
 function switchTopView(targetId, activeNavBtn = null) {
     if (window.closeCleanPlayer) window.closeCleanPlayer({ skipScrollRestore: true });
-    ['episodes-view', 'fan-dashboard-view', 'profile-view', 'history-view'].forEach(id => {
+    TOP_LEVEL_VIEW_IDS.forEach(id => {
         const el = document.getElementById(id);
         if (el) el.style.display = id === targetId ? 'block' : 'none';
     });
     if (targetId !== 'episodes-view') {
-        document.querySelectorAll('.chip').forEach(c => c.classList.remove('active'));
-        if (activeNavBtn) activeNavBtn.classList.add('active');
+        document.querySelectorAll('.chip, .yt-side-item').forEach(c => c.classList.remove('active'));
+        const btnToActivate = activeNavBtn || document.querySelector(`[data-nav-view="${targetId}"]`);
+        if (btnToActivate) btnToActivate.classList.add('active');
         window.scrollTo({ top: 0, behavior: 'auto' });
     } else {
         requestAnimationFrame(updateEpRangeScrollButtons);
@@ -971,7 +1001,6 @@ function closeSidebarDrawer() {
 function initSidebarNavigation() {
     const sidebar = document.getElementById('yt-sidebar');
     const toggleBtn = document.getElementById('sidebar-toggle-btn');
-    const closeBtn = document.getElementById('yt-drawer-close-btn');
     const backdrop = document.getElementById('yt-sidebar-backdrop');
     if (!sidebar || !toggleBtn) return;
 
@@ -998,25 +1027,11 @@ function initSidebarNavigation() {
         }
     });
 
-    closeBtn?.addEventListener('click', closeSidebarDrawer);
     backdrop?.addEventListener('click', closeSidebarDrawer);
     document.addEventListener('keydown', (e) => {
         if (e.key === 'Escape' && sidebar.classList.contains('is-drawer-open')) {
             closeSidebarDrawer();
         }
-    });
-
-    document.querySelectorAll('[data-profile-subtab]').forEach((btn) => {
-        btn.addEventListener('click', () => {
-            const subTab = btn.getAttribute('data-profile-subtab');
-            closeSidebarDrawer();
-            switchTopView('profile-view', btn);
-            updateFanDashboard();
-            const targetTabBtn = subTab ? document.getElementById(`tab-btn-${subTab}`) : null;
-            if (targetTabBtn) {
-                targetTabBtn.click();
-            }
-        });
     });
 
     const headerEl = document.querySelector('header');
@@ -1042,30 +1057,22 @@ function initSidebarNavigation() {
     }
 }
 
-// Watch History, Leaderboard & Dedicated Profile Navigation
-if (historyBtn) {
-    historyBtn.addEventListener('click', () => {
+// Sidebar View Navigation (History, Playlists, Watch Later, Liked, Moments, Leaderboard, Profile)
+document.querySelectorAll('[data-nav-view]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+        const viewId = btn.getAttribute('data-nav-view');
+        if (!viewId) return;
         closeSidebarDrawer();
-        switchTopView('history-view', historyBtn);
-        renderWatchHistoryView();
+        switchTopView(viewId, btn);
+        if (viewId === 'history-view') {
+            renderWatchHistoryView();
+        } else if (['playlists-view', 'saved-view', 'liked-view', 'moments-view'].includes(viewId)) {
+            renderStandaloneLibraryView(viewId);
+        } else {
+            updateFanDashboard();
+        }
     });
-}
-
-if (fanStatsBtn) {
-    fanStatsBtn.addEventListener('click', () => {
-        closeSidebarDrawer();
-        switchTopView('fan-dashboard-view', fanStatsBtn);
-        updateFanDashboard();
-    });
-}
-
-if (profileBtn) {
-    profileBtn.addEventListener('click', () => {
-        closeSidebarDrawer();
-        switchTopView('profile-view', profileBtn);
-        updateFanDashboard();
-    });
-}
+});
 
 // Logo Click Handler (Return to Home)
 const logoEl = document.querySelector('.logo');
@@ -1122,12 +1129,11 @@ function ensureEpisodesViewActive() {
         }
     }
     const episodesView = document.getElementById('episodes-view');
-    const dashboardView = document.getElementById('fan-dashboard-view');
-    const profileView = document.getElementById('profile-view');
-    const historyView = document.getElementById('history-view');
-    const leavingSubView = (dashboardView && dashboardView.style.display !== 'none') ||
-        (profileView && profileView.style.display !== 'none') ||
-        (historyView && historyView.style.display !== 'none');
+    const leavingSubView = TOP_LEVEL_VIEW_IDS.some((id) => {
+        if (id === 'episodes-view') return false;
+        const el = document.getElementById(id);
+        return Boolean(el && el.style.display !== 'none');
+    });
     if (leavingSubView) {
         switchTopView('episodes-view');
         document.querySelectorAll('.filters .chip').forEach((c) => {

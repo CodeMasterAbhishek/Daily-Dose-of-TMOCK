@@ -10,7 +10,7 @@ import {
     saveUserAvatarToCloud,
     setEpisodeReaction,
     syncUserToCloud
-} from './supabase.js?v=67';
+} from './supabase.js?v=68';
 import {
     getAvatarInfo,
     getSelectedAvatarId,
@@ -18,15 +18,15 @@ import {
     renderAvatarBadgeHTML,
     renderAvatarPickerHTML,
     setSelectedAvatarId
-} from './avatars.js?v=67';
-import { downloadFanCardPNG, generateFanCardCanvas } from './fan-card.js?v=67';
-import { refreshOwnCommentAvatars, updateComposerIdentity } from './comments.js?v=67';
+} from './avatars.js?v=68';
+import { downloadFanCardPNG, generateFanCardCanvas } from './fan-card.js?v=68';
+import { refreshOwnCommentAvatars, updateComposerIdentity } from './comments.js?v=68';
 import {
     openDeletePlaylistModal,
     openPlaylistFormModal,
     openSaveToPlaylistModal
-} from './playlists-ui.js?v=67';
-import { parseSearchQuery, scoreEpisodeSearch } from './search.js?v=67';
+} from './playlists-ui.js?v=68';
+import { parseSearchQuery, scoreEpisodeSearch } from './search.js?v=68';
 import {
     deleteMoment,
     getArticleById,
@@ -53,7 +53,7 @@ import {
     STORAGE_HANDLE,
     toggleEpisodeInPlaylist,
     toggleSaveEpisode
-} from './storage.js?v=67';
+} from './storage.js?v=68';
 import {
     attachImageFallbackHandler,
     escapeHTML,
@@ -62,7 +62,7 @@ import {
     getRelativeTime,
     parseDurationSeconds,
     showCustomToast
-} from './utils.js?v=67';
+} from './utils.js?v=68';
 
 let isWatchViewOpenFn = () => false;
 let profileHooks = {};
@@ -511,7 +511,8 @@ const LIBRARY_TAB_CONFIG = {
     saved: {
         getEntries: getSavedEpisodes,
         listId: 'saved-list',
-        toolbarId: 'saved-toolbar',
+        controlsId: 'saved-controls',
+        playAllBtnId: 'saved-play-all-btn',
         countId: 'saved-count',
         searchId: 'saved-search-input',
         noun: 'saved episode',
@@ -526,7 +527,8 @@ const LIBRARY_TAB_CONFIG = {
     liked: {
         getEntries: getLikedEpisodes,
         listId: 'liked-list',
-        toolbarId: 'liked-toolbar',
+        controlsId: 'liked-controls',
+        playAllBtnId: 'liked-play-all-btn',
         countId: 'liked-count',
         searchId: 'liked-search-input',
         noun: 'liked episode',
@@ -620,21 +622,20 @@ function renderLibraryTab(kind) {
     if (!cfg) return 0;
 
     const listEl = document.getElementById(cfg.listId);
-    const toolbarEl = document.getElementById(cfg.toolbarId);
+    const controlsEl = document.getElementById(cfg.controlsId);
     const countEl = document.getElementById(cfg.countId);
     const entries = cfg.getEntries();
 
     if (!listEl) return entries.length;
     attachImageFallbackHandler(listEl);
 
-    if (toolbarEl) {
-        toolbarEl.style.display = entries.length > 0 ? 'flex' : 'none';
+    if (controlsEl) {
+        controlsEl.style.display = entries.length > 0 ? 'flex' : 'none';
     }
-    if (kind === 'saved') {
-        const playAllBtn = document.getElementById('saved-play-all-btn');
-        if (playAllBtn) {
-            playAllBtn.disabled = entries.length === 0;
-        }
+    const playAllBtn = cfg.playAllBtnId ? document.getElementById(cfg.playAllBtnId) : null;
+    if (playAllBtn) {
+        playAllBtn.disabled = entries.length === 0;
+        playAllBtn.style.display = entries.length > 0 ? 'inline-flex' : 'none';
     }
 
     const query = (profileLibraryQuery[kind] || '').trim().toLowerCase();
@@ -930,15 +931,15 @@ function createMomentCardHTML(moment) {
 
 function renderMomentsTab() {
     const listEl = document.getElementById('moments-list');
-    const toolbarEl = document.getElementById('moments-toolbar');
+    const controlsEl = document.getElementById('moments-controls');
     const countEl = document.getElementById('moments-count');
     if (!listEl) return 0;
 
     attachImageFallbackHandler(listEl);
     const moments = getSavedMoments();
 
-    if (toolbarEl) {
-        toolbarEl.style.display = moments.length > 0 ? 'flex' : 'none';
+    if (controlsEl) {
+        controlsEl.style.display = moments.length > 0 ? 'flex' : 'none';
     }
 
     const q = (activeMomentsQuery || '').trim().toLowerCase();
@@ -991,23 +992,14 @@ function refreshProfileLibraryUI() {
     const savedCount = getSavedEpisodes().length;
     const playlistsCount = getPlaylists().length;
     const momentsCount = getSavedMoments().length;
-    const likedCount = getLikedEpisodes().length;
 
     const savedStatEl = document.getElementById('ig-stat-saved');
     const playlistsStatEl = document.getElementById('ig-stat-playlists');
     const momentsStatEl = document.getElementById('ig-stat-moments');
-    const savedTabCountEl = document.getElementById('profile-tab-count-saved');
-    const playlistsTabCountEl = document.getElementById('profile-tab-count-playlists');
-    const momentsTabCountEl = document.getElementById('profile-tab-count-moments');
-    const likedTabCountEl = document.getElementById('profile-tab-count-liked');
 
     if (savedStatEl) savedStatEl.textContent = String(savedCount);
     if (playlistsStatEl) playlistsStatEl.textContent = String(playlistsCount);
     if (momentsStatEl) momentsStatEl.textContent = String(momentsCount);
-    if (savedTabCountEl) savedTabCountEl.textContent = String(savedCount);
-    if (playlistsTabCountEl) playlistsTabCountEl.textContent = String(playlistsCount);
-    if (momentsTabCountEl) momentsTabCountEl.textContent = String(momentsCount);
-    if (likedTabCountEl) likedTabCountEl.textContent = String(likedCount);
 
     renderLibraryTab('saved');
     renderLibraryTab('liked');
@@ -1015,28 +1007,19 @@ function refreshProfileLibraryUI() {
     renderMomentsTab();
 }
 
-function switchProfileTab(tabName) {
-    const validTabs = ['saved', 'playlists', 'moments', 'liked', 'stats'];
-    activeProfileTab = validTabs.includes(tabName) ? tabName : 'saved';
-
-    document.querySelectorAll('[data-profile-tab]').forEach((btn) => {
-        const isActive = btn.dataset.profileTab === activeProfileTab;
-        btn.classList.toggle('active', isActive);
-        btn.setAttribute('aria-selected', isActive ? 'true' : 'false');
-    });
-
-    validTabs.forEach((key) => {
-        const panel = document.getElementById(`profile-tab-${key}`);
-        if (panel) {
-            panel.style.display = key === activeProfileTab ? 'block' : 'none';
+export function renderStandaloneLibraryView(viewId, { keepDetail = false } = {}) {
+    bindProfileInteractions();
+    if (viewId === 'playlists-view') {
+        if (!keepDetail) {
+            activePlaylistDetailId = null;
+            playlistEpSearchQuery = '';
         }
-    });
-
-    if (activeProfileTab === 'saved' || activeProfileTab === 'liked') {
-        renderLibraryTab(activeProfileTab);
-    } else if (activeProfileTab === 'playlists') {
         renderPlaylistsTab();
-    } else if (activeProfileTab === 'moments') {
+    } else if (viewId === 'saved-view') {
+        renderLibraryTab('saved');
+    } else if (viewId === 'liked-view') {
+        renderLibraryTab('liked');
+    } else if (viewId === 'moments-view') {
         renderMomentsTab();
     }
 }
@@ -1187,251 +1170,298 @@ function closeEditProfileModal() {
     }, 180);
 }
 
+function isAnyLibraryViewVisible() {
+    return ['profile-view', 'playlists-view', 'saved-view', 'liked-view', 'moments-view'].some((id) => {
+        const el = document.getElementById(id);
+        return Boolean(el && el.style.display !== 'none');
+    });
+}
+
+async function handleLibrarySurfaceClick(e, defaultReturnView) {
+    const jumpBtn = e.target.closest('[data-profile-tab-jump]');
+    if (jumpBtn) {
+        const jumpTarget = jumpBtn.dataset.profileTabJump;
+        const viewMap = {
+            saved: 'saved-view',
+            playlists: 'playlists-view',
+            moments: 'moments-view',
+            liked: 'liked-view'
+        };
+        const targetView = viewMap[jumpTarget];
+        if (targetView && typeof profileHooks.onOpenView === 'function') {
+            profileHooks.onOpenView(targetView);
+        }
+        return;
+    }
+
+    if (e.target.closest('#open-edit-profile-btn')) {
+        openEditProfileModal({ expandAvatars: false });
+        return;
+    }
+
+    if (e.target.closest('#profile-avatar-edit-btn') || e.target.closest('#profile-hero-avatar')) {
+        openEditProfileModal({ expandAvatars: true });
+        return;
+    }
+
+    if (e.target.closest('#hero-status-card-btn')) {
+        openFanCardPreviewModal();
+        return;
+    }
+
+    if (e.target.closest('#saved-play-all-btn')) {
+        const savedEntries = getSavedEpisodes();
+        if (savedEntries.length === 0) return;
+        window.playQueue?.({
+            id: 'saved',
+            sourceType: 'saved',
+            title: 'Watch Later',
+            episodeIds: savedEntries.map((entry) => entry.id),
+            startIndex: 0,
+            returnView: defaultReturnView
+        });
+        return;
+    }
+
+    if (e.target.closest('#liked-play-all-btn')) {
+        const likedEntries = getLikedEpisodes();
+        if (likedEntries.length === 0) return;
+        window.playQueue?.({
+            id: 'liked',
+            sourceType: 'liked',
+            title: 'Liked Episodes',
+            episodeIds: likedEntries.map((entry) => entry.id),
+            startIndex: 0,
+            returnView: defaultReturnView
+        });
+        return;
+    }
+
+    if (e.target.closest('#create-playlist-btn') || e.target.closest('[data-pl-create]')) {
+        openPlaylistFormModal({
+            mode: 'create',
+            onSaved: (pl) => {
+                if (pl && pl.id) {
+                    activePlaylistDetailId = pl.id;
+                    playlistEpSearchQuery = '';
+                    if (typeof profileHooks.onOpenView === 'function') {
+                        profileHooks.onOpenView('playlists-view', { keepDetail: true });
+                    } else {
+                        renderPlaylistsTab();
+                    }
+                }
+            }
+        });
+        return;
+    }
+
+    const plOpenBtn = e.target.closest('[data-pl-open]');
+    if (plOpenBtn) {
+        activePlaylistDetailId = plOpenBtn.dataset.plOpen;
+        playlistEpSearchQuery = '';
+        renderPlaylistsTab();
+        return;
+    }
+
+    if (e.target.closest('[data-pl-back]')) {
+        activePlaylistDetailId = null;
+        playlistEpSearchQuery = '';
+        renderPlaylistsTab();
+        return;
+    }
+
+    const plPlayBtn = e.target.closest('[data-pl-play]');
+    if (plPlayBtn) {
+        const pl = getPlaylistById(plPlayBtn.dataset.plPlay);
+        if (!pl || pl.episodeIds.length === 0) return;
+        window.playQueue?.({
+            id: pl.id,
+            sourceType: 'playlist',
+            title: pl.name,
+            episodeIds: pl.episodeIds,
+            startIndex: 0,
+            returnView: defaultReturnView
+        });
+        return;
+    }
+
+    const plPlayIdxBtn = e.target.closest('[data-pl-play-idx]');
+    if (plPlayIdxBtn && activePlaylistDetailId) {
+        const pl = getPlaylistById(activePlaylistDetailId);
+        const idx = parseInt(plPlayIdxBtn.dataset.plPlayIdx, 10) || 0;
+        if (!pl || pl.episodeIds.length === 0) return;
+        window.playQueue?.({
+            id: pl.id,
+            sourceType: 'playlist',
+            title: pl.name,
+            episodeIds: pl.episodeIds,
+            startIndex: idx,
+            returnView: defaultReturnView
+        });
+        return;
+    }
+
+    const plEditBtn = e.target.closest('[data-pl-edit]');
+    if (plEditBtn) {
+        e.stopPropagation();
+        openPlaylistFormModal({ mode: 'edit', playlistId: plEditBtn.dataset.plEdit });
+        return;
+    }
+
+    const plDeleteBtn = e.target.closest('[data-pl-delete]');
+    if (plDeleteBtn) {
+        e.stopPropagation();
+        openDeletePlaylistModal(plDeleteBtn.dataset.plDelete, (deletedId) => {
+            if (activePlaylistDetailId === deletedId) {
+                activePlaylistDetailId = null;
+                playlistEpSearchQuery = '';
+            }
+            renderPlaylistsTab();
+        });
+        return;
+    }
+
+    const plMoveBtn = e.target.closest('[data-pl-move]');
+    if (plMoveBtn && activePlaylistDetailId) {
+        const dir = parseInt(plMoveBtn.dataset.plMove, 10);
+        moveEpisodeInPlaylist(activePlaylistDetailId, plMoveBtn.dataset.plEpId, dir);
+        return;
+    }
+
+    const plRemoveEpBtn = e.target.closest('[data-pl-remove-ep]');
+    if (plRemoveEpBtn && activePlaylistDetailId) {
+        toggleEpisodeInPlaylist(activePlaylistDetailId, plRemoveEpBtn.dataset.plRemoveEp, false);
+        showCustomToast('Removed from playlist', 'success');
+        return;
+    }
+
+    const plQuickAddBtn = e.target.closest('[data-pl-quick-add]');
+    if (plQuickAddBtn && activePlaylistDetailId) {
+        const res = toggleEpisodeInPlaylist(activePlaylistDetailId, plQuickAddBtn.dataset.plQuickAdd);
+        if (res.limitReached) {
+            showCustomToast('Playlist limit of 250 episodes reached.', 'error');
+        } else {
+            showCustomToast(res.inPlaylist ? 'Added to playlist' : 'Removed from playlist', 'success');
+        }
+        return;
+    }
+
+    if (e.target.closest('[data-profile-browse]')) {
+        if (typeof profileHooks.onBrowseEpisodes === 'function') {
+            profileHooks.onBrowseEpisodes();
+        }
+        return;
+    }
+
+    const libPlaylistBtn = e.target.closest('[data-lib-playlist]');
+    if (libPlaylistBtn) {
+        e.preventDefault();
+        e.stopPropagation();
+        openSaveToPlaylistModal(libPlaylistBtn.dataset.libPlaylist);
+        return;
+    }
+
+    const momentDeleteBtn = e.target.closest('[data-moment-delete]');
+    if (momentDeleteBtn) {
+        e.preventDefault();
+        e.stopPropagation();
+        deleteMoment(momentDeleteBtn.dataset.momentDelete);
+        showCustomToast('Moment removed', 'success');
+        return;
+    }
+
+    const momentPlayTrigger = e.target.closest('[data-moment-play]');
+    if (momentPlayTrigger) {
+        if (momentPlayTrigger.tagName === 'A' && (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0)) {
+            return;
+        }
+        e.preventDefault();
+        const secs = Math.max(0, parseInt(momentPlayTrigger.dataset.momentSecs || '0', 10) || 0);
+        window.playEpisode?.(momentPlayTrigger.dataset.momentPlay, {
+            startSecondsOverride: secs,
+            returnView: defaultReturnView
+        });
+        return;
+    }
+
+    const removeBtn = e.target.closest('[data-lib-remove]');
+    if (removeBtn) {
+        e.preventDefault();
+        e.stopPropagation();
+        const epId = removeBtn.dataset.libRemove;
+        const kind = removeBtn.dataset.libKind;
+        if (kind === 'saved') {
+            toggleSaveEpisode(epId);
+            showCustomToast('Removed from Watch later', 'success');
+        } else if (kind === 'liked') {
+            await setEpisodeReaction(epId, 0);
+            showCustomToast('Removed from Liked', 'success');
+        }
+        refreshProfileLibraryUI();
+        return;
+    }
+
+    const playTrigger = e.target.closest('[data-lib-play]');
+    if (playTrigger) {
+        if (playTrigger.tagName === 'A' && (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0)) {
+            return;
+        }
+        e.preventDefault();
+        window.playEpisode?.(playTrigger.dataset.libPlay, {
+            returnView: defaultReturnView
+        });
+    }
+}
+
 function bindProfileInteractions() {
     if (!libraryListenerBound) {
         libraryListenerBound = true;
         window.addEventListener('tmkoc:library-updated', refreshProfileLibraryUI);
         window.addEventListener('tmkoc:region-updated', () => {
-            if (document.getElementById('profile-view')?.style.display !== 'none') {
+            if (isAnyLibraryViewVisible()) {
                 refreshProfileLibraryUI();
             }
         });
     }
 
-    const profileView = document.getElementById('profile-view');
-    if (profileView && !profileView.dataset.profileBound) {
-        profileView.dataset.profileBound = 'true';
+    ['profile-view', 'playlists-view', 'saved-view', 'liked-view', 'moments-view'].forEach((viewId) => {
+        const el = document.getElementById(viewId);
+        if (el && !el.dataset.profileBound) {
+            el.dataset.profileBound = 'true';
+            el.addEventListener('click', (e) => {
+                handleLibrarySurfaceClick(e, viewId);
+            });
+        }
+    });
 
-        profileView.addEventListener('click', async (e) => {
-            const tabBtn = e.target.closest('[data-profile-tab]');
-            if (tabBtn) {
-                switchProfileTab(tabBtn.dataset.profileTab);
-                return;
-            }
+    const savedControls = document.getElementById('saved-view');
+    if (savedControls && !savedControls.dataset.inputsBound) {
+        savedControls.dataset.inputsBound = 'true';
+    }
+    ['saved', 'liked'].forEach((kind) => {
+        const input = document.getElementById(LIBRARY_TAB_CONFIG[kind].searchId);
+        if (input && !input.dataset.libInputBound) {
+            input.dataset.libInputBound = 'true';
+            input.addEventListener('input', () => {
+                profileLibraryQuery[kind] = input.value;
+                renderLibraryTab(kind);
+            });
+        }
+    });
 
-            const jumpBtn = e.target.closest('[data-profile-tab-jump]');
-            if (jumpBtn) {
-                switchProfileTab(jumpBtn.dataset.profileTabJump);
-                return;
-            }
-
-            if (e.target.closest('#open-edit-profile-btn')) {
-                openEditProfileModal({ expandAvatars: false });
-                return;
-            }
-
-            if (e.target.closest('#profile-avatar-edit-btn') || e.target.closest('#profile-hero-avatar')) {
-                openEditProfileModal({ expandAvatars: true });
-                return;
-            }
-
-            if (e.target.closest('#hero-status-card-btn')) {
-                openFanCardPreviewModal();
-                return;
-            }
-
-            if (e.target.closest('#saved-play-all-btn')) {
-                const savedEntries = getSavedEpisodes();
-                if (savedEntries.length === 0) return;
-                window.playQueue?.({
-                    id: 'saved',
-                    sourceType: 'saved',
-                    title: 'Saved Episodes',
-                    episodeIds: savedEntries.map((entry) => entry.id),
-                    startIndex: 0,
-                    returnView: 'profile-view'
-                });
-                return;
-            }
-
-            if (e.target.closest('#create-playlist-btn') || e.target.closest('[data-pl-create]')) {
-                openPlaylistFormModal({
-                    mode: 'create',
-                    onSaved: (pl) => {
-                        if (pl && pl.id) {
-                            activePlaylistDetailId = pl.id;
-                            playlistEpSearchQuery = '';
-                            switchProfileTab('playlists');
-                        }
-                    }
-                });
-                return;
-            }
-
-            const plOpenBtn = e.target.closest('[data-pl-open]');
-            if (plOpenBtn) {
-                activePlaylistDetailId = plOpenBtn.dataset.plOpen;
-                playlistEpSearchQuery = '';
-                renderPlaylistsTab();
-                return;
-            }
-
-            if (e.target.closest('[data-pl-back]')) {
-                activePlaylistDetailId = null;
-                playlistEpSearchQuery = '';
-                renderPlaylistsTab();
-                return;
-            }
-
-            const plPlayBtn = e.target.closest('[data-pl-play]');
-            if (plPlayBtn) {
-                const pl = getPlaylistById(plPlayBtn.dataset.plPlay);
-                if (!pl || pl.episodeIds.length === 0) return;
-                window.playQueue?.({
-                    id: pl.id,
-                    sourceType: 'playlist',
-                    title: pl.name,
-                    episodeIds: pl.episodeIds,
-                    startIndex: 0,
-                    returnView: 'profile-view'
-                });
-                return;
-            }
-
-            const plPlayIdxBtn = e.target.closest('[data-pl-play-idx]');
-            if (plPlayIdxBtn && activePlaylistDetailId) {
-                const pl = getPlaylistById(activePlaylistDetailId);
-                const idx = parseInt(plPlayIdxBtn.dataset.plPlayIdx, 10) || 0;
-                if (!pl || pl.episodeIds.length === 0) return;
-                window.playQueue?.({
-                    id: pl.id,
-                    sourceType: 'playlist',
-                    title: pl.name,
-                    episodeIds: pl.episodeIds,
-                    startIndex: idx,
-                    returnView: 'profile-view'
-                });
-                return;
-            }
-
-            const plEditBtn = e.target.closest('[data-pl-edit]');
-            if (plEditBtn) {
-                e.stopPropagation();
-                openPlaylistFormModal({ mode: 'edit', playlistId: plEditBtn.dataset.plEdit });
-                return;
-            }
-
-            const plDeleteBtn = e.target.closest('[data-pl-delete]');
-            if (plDeleteBtn) {
-                e.stopPropagation();
-                openDeletePlaylistModal(plDeleteBtn.dataset.plDelete, (deletedId) => {
-                    if (activePlaylistDetailId === deletedId) {
-                        activePlaylistDetailId = null;
-                        playlistEpSearchQuery = '';
-                    }
-                    renderPlaylistsTab();
-                });
-                return;
-            }
-
-            const plMoveBtn = e.target.closest('[data-pl-move]');
-            if (plMoveBtn && activePlaylistDetailId) {
-                const dir = parseInt(plMoveBtn.dataset.plMove, 10);
-                moveEpisodeInPlaylist(activePlaylistDetailId, plMoveBtn.dataset.plEpId, dir);
-                return;
-            }
-
-            const plRemoveEpBtn = e.target.closest('[data-pl-remove-ep]');
-            if (plRemoveEpBtn && activePlaylistDetailId) {
-                toggleEpisodeInPlaylist(activePlaylistDetailId, plRemoveEpBtn.dataset.plRemoveEp, false);
-                showCustomToast('Removed from playlist', 'success');
-                return;
-            }
-
-            const plQuickAddBtn = e.target.closest('[data-pl-quick-add]');
-            if (plQuickAddBtn && activePlaylistDetailId) {
-                const res = toggleEpisodeInPlaylist(activePlaylistDetailId, plQuickAddBtn.dataset.plQuickAdd);
-                if (res.limitReached) {
-                    showCustomToast('Playlist limit of 250 episodes reached.', 'error');
-                } else {
-                    showCustomToast(res.inPlaylist ? 'Added to playlist' : 'Removed from playlist', 'success');
-                }
-                return;
-            }
-
-            if (e.target.closest('[data-profile-browse]')) {
-                if (typeof profileHooks.onBrowseEpisodes === 'function') {
-                    profileHooks.onBrowseEpisodes();
-                }
-                return;
-            }
-
-            const libPlaylistBtn = e.target.closest('[data-lib-playlist]');
-            if (libPlaylistBtn) {
-                e.preventDefault();
-                e.stopPropagation();
-                openSaveToPlaylistModal(libPlaylistBtn.dataset.libPlaylist);
-                return;
-            }
-
-            const momentDeleteBtn = e.target.closest('[data-moment-delete]');
-            if (momentDeleteBtn) {
-                e.preventDefault();
-                e.stopPropagation();
-                deleteMoment(momentDeleteBtn.dataset.momentDelete);
-                showCustomToast('Moment removed', 'success');
-                return;
-            }
-
-            const momentPlayTrigger = e.target.closest('[data-moment-play]');
-            if (momentPlayTrigger) {
-                if (momentPlayTrigger.tagName === 'A' && (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0)) {
-                    return;
-                }
-                e.preventDefault();
-                const secs = Math.max(0, parseInt(momentPlayTrigger.dataset.momentSecs || '0', 10) || 0);
-                window.playEpisode?.(momentPlayTrigger.dataset.momentPlay, {
-                    startSecondsOverride: secs,
-                    returnView: 'profile-view'
-                });
-                return;
-            }
-
-            const removeBtn = e.target.closest('[data-lib-remove]');
-            if (removeBtn) {
-                e.preventDefault();
-                e.stopPropagation();
-                const epId = removeBtn.dataset.libRemove;
-                const kind = removeBtn.dataset.libKind;
-                if (kind === 'saved') {
-                    toggleSaveEpisode(epId);
-                    showCustomToast('Removed from Saved', 'success');
-                } else if (kind === 'liked') {
-                    await setEpisodeReaction(epId, 0);
-                    showCustomToast('Removed from Liked', 'success');
-                }
-                refreshProfileLibraryUI();
-                return;
-            }
-
-            const playTrigger = e.target.closest('[data-lib-play]');
-            if (playTrigger) {
-                if (playTrigger.tagName === 'A' && (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0)) {
-                    return;
-                }
-                e.preventDefault();
-                window.playEpisode?.(playTrigger.dataset.libPlay, {
-                    returnView: 'profile-view'
-                });
-            }
-        });
-
-        ['saved', 'liked'].forEach((kind) => {
-            const input = document.getElementById(LIBRARY_TAB_CONFIG[kind].searchId);
-            if (input) {
-                input.addEventListener('input', () => {
-                    profileLibraryQuery[kind] = input.value;
-                    renderLibraryTab(kind);
-                });
-            }
-        });
-
-        document.getElementById('moments-search-input')?.addEventListener('input', (e) => {
+    const momentsSearchInput = document.getElementById('moments-search-input');
+    if (momentsSearchInput && !momentsSearchInput.dataset.momentsInputBound) {
+        momentsSearchInput.dataset.momentsInputBound = 'true';
+        momentsSearchInput.addEventListener('input', (e) => {
             activeMomentsQuery = e.target.value;
             renderMomentsTab();
         });
+    }
 
-        document.getElementById('playlists-content')?.addEventListener('input', (e) => {
+    const playlistsContentEl = document.getElementById('playlists-content');
+    if (playlistsContentEl && !playlistsContentEl.dataset.plInputBound) {
+        playlistsContentEl.dataset.plInputBound = 'true';
+        playlistsContentEl.addEventListener('input', (e) => {
             if (e.target && e.target.id === 'playlist-ep-search') {
                 playlistEpSearchQuery = e.target.value;
                 const resultsEl = document.getElementById('playlist-ep-results');
