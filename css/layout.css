@@ -109,11 +109,18 @@ header {
   flex-direction: column;
 }
 
-.yt-feed-container.container {
+.yt-feed-container.container,
+.yt-main-column > section.container {
   width: 100%;
   max-width: 100%;
-  margin: 1rem 0 0;
-  padding: 0 24px 36px;
+  margin-left: 0;
+  margin-right: 0;
+  padding: 0 clamp(18px, 2.2vw, 32px) 48px;
+}
+
+.yt-feed-container.container {
+  margin-top: 1rem;
+  padding-bottom: 36px;
 }
 
 main {
@@ -146,7 +153,8 @@ footer {
     font-size: 1.05rem;
   }
   .container,
-  .yt-feed-container.container {
+  .yt-feed-container.container,
+  .yt-main-column > section.container {
     padding: 0 14px 28px;
   }
   .news-grid {

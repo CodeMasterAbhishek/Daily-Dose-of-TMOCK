@@ -40,10 +40,14 @@
 .handle-bar__save:active { transform: scale(0.97); }
 
 /* ---- Leaderboard Section ---- */
-.leaderboard-section { flex-grow: 1; display: flex; flex-direction: column;
+.leaderboard-section {
+  width: 100%;
+  flex-grow: 1;
+  display: flex;
+  flex-direction: column;
   background: var(--bg-secondary);
-  border-radius: 20px;
-  padding: 24px;
+  border-radius: 18px;
+  padding: 24px 28px;
   border: 1px solid var(--border-color);
 }
 
@@ -64,9 +68,9 @@
 /* Podium — Top 3 */
 .lb-podium {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 12px;
-  margin-bottom: 20px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  margin-bottom: 22px;
 }
 
 .lb-podium-card {
@@ -137,13 +141,27 @@
 }
 
 /* Leaderboard Rows */
-.lb-rows { display: flex; flex-direction: column; gap: 6px; }
+.lb-rows { display: flex; flex-direction: column; gap: 8px; }
+
+@media (min-width: 960px) {
+  .lb-rows {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px 16px;
+  }
+}
+
+@media (min-width: 1560px) {
+  .lb-rows {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
 
 .lb-row {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 12px 16px;
+  padding: 13px 16px;
   border-radius: 12px;
   border: 1px solid var(--border-color);
   background: var(--bg-primary);
@@ -152,7 +170,7 @@
   transition: background 0.15s, transform 0.15s;
 }
 
-.lb-row:hover { background: var(--border-color); transform: translateX(2px); }
+.lb-row:hover { background: var(--border-color); transform: translateY(-2px); }
 
 .lb-row--you { border-color: var(--text-primary);  }
 .lb-row--you::before {
@@ -195,14 +213,15 @@
   background: var(--border-color);
 }
 
-/* ---- Watch History View ---- */
+/* ---- Watch History & Standalone Library Views ---- */
 .history-page {
-  max-width: 1180px;
-  margin: 0 auto;
+  width: 100%;
+  max-width: 100%;
+  margin: 0;
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: 0 var(--space-md);
+  gap: 16px;
+  padding: 0;
 }
 
 .history-toolbar {
@@ -336,6 +355,44 @@
 .media-list {
   display: flex;
   flex-direction: column;
+}
+
+@media (min-width: 980px) {
+  .media-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(430px, 1fr));
+    gap: 14px 18px;
+  }
+  .media-list .media-row {
+    display: grid;
+    grid-template-columns: 180px minmax(0, 1fr);
+    grid-template-rows: 1fr auto;
+    column-gap: 16px;
+    row-gap: 10px;
+    align-items: start;
+    padding: 14px;
+    border: 1px solid var(--border-color);
+    border-radius: 14px;
+    background: var(--bg-secondary);
+  }
+  .media-list .media-row:last-child {
+    border-bottom: 1px solid var(--border-color);
+  }
+  .media-list .media-row__thumb-wrap {
+    width: 180px;
+    grid-row: 1 / 3;
+    align-self: center;
+  }
+  .media-list .media-row__body {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .media-list .media-row__actions {
+    grid-column: 2;
+    grid-row: 2;
+    justify-content: flex-start;
+    flex-wrap: wrap;
+  }
 }
 
 .media-row {
@@ -541,10 +598,11 @@
 }
 
 .history-empty {
-  background: transparent;
-  border: none;
-  border-radius: 0;
-  padding: 56px 20px;
+  width: 100%;
+  background: var(--bg-secondary);
+  border: 1px dashed var(--border-color);
+  border-radius: 16px;
+  padding: 64px 24px;
   text-align: center;
   color: var(--text-secondary);
   display: flex;
@@ -599,7 +657,7 @@
 
 @media (max-width: 768px) {
   .history-page {
-    padding: 0 var(--space-sm);
+    padding: 0;
   }
   .media-row {
     flex-wrap: wrap;
@@ -1120,19 +1178,21 @@
    SEPARATED LEADERBOARD & PROFILE PAGES
    ============================================ */
 .fan-dashboard.fan-dashboard--leaderboard {
-  max-width: 1020px;
-  margin: 0 auto;
+  width: 100%;
+  max-width: 100%;
+  margin: 0;
   display: block;
-  padding: 0 var(--space-md);
+  padding: 0;
 }
 
 .profile-page {
-  max-width: 1180px;
-  margin: 0 auto;
+  width: 100%;
+  max-width: 100%;
+  margin: 0;
   display: flex;
   flex-direction: column;
   gap: 14px;
-  padding: 0 var(--space-md);
+  padding: 0;
 }
 
 .profile-hero {
@@ -1369,7 +1429,7 @@
 @media (max-width: 768px) {
   .fan-dashboard.fan-dashboard--leaderboard,
   .profile-page {
-    padding: 0 var(--space-sm);
+    padding: 0;
   }
   .profile-hero {
     padding: 4px 0 14px;
@@ -2093,7 +2153,7 @@
 
 .playlist-ep-search-wrap {
   width: 100%;
-  max-width: 520px;
+  max-width: 680px;
 }
 
 .playlist-ep-search-wrap input {
@@ -2117,7 +2177,7 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
-  max-width: 520px;
+  max-width: 680px;
   padding: 10px;
   background: var(--bg-secondary);
   border: 1px solid var(--border-color);
@@ -2166,6 +2226,23 @@
   display: flex;
   flex-direction: column;
   gap: 0;
+}
+
+@media (min-width: 980px) {
+  .playlist-tracks {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(430px, 1fr));
+    gap: 10px 16px;
+  }
+  .playlist-track-row {
+    border: 1px solid var(--border-color);
+    border-radius: 12px;
+    background: var(--bg-secondary);
+    padding: 12px 14px;
+  }
+  .playlist-track-row:last-child {
+    border-bottom: 1px solid var(--border-color);
+  }
 }
 
 .playlist-track-row {

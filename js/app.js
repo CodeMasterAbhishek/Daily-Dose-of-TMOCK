@@ -87,7 +87,11 @@ let activeStorylineArc = null;
 let activeEpRange = null;
 let epRangeControlsBound = false;
 let searchQuery = '';
-let currentCategory = sessionStorage.getItem('currentCategory') || 'all';
+const rawSavedCategory = sessionStorage.getItem('currentCategory') || 'all';
+let currentCategory = ['all', 'storylines'].includes(rawSavedCategory) ? rawSavedCategory : 'all';
+if (rawSavedCategory !== currentCategory) {
+    try { sessionStorage.setItem('currentCategory', currentCategory); } catch (e) {}
+}
 let currentSort = 'newest';
 const ITEMS_PER_PAGE = 30;
 let currentPage = 1;

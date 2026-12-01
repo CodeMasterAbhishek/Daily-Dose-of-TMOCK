@@ -35,9 +35,9 @@
     
     <!-- CSS -->
     <link rel="stylesheet" href="css/variables.css?v=1.0.3">
-    <link rel="stylesheet" href="css/layout.css?v=1.0.7">
+    <link rel="stylesheet" href="css/layout.css?v=1.0.8">
     <link rel="stylesheet" href="css/style.css?v=1.0.35">
-    <link rel="stylesheet" href="css/fan-dashboard.css?v=1.0.19">
+    <link rel="stylesheet" href="css/fan-dashboard.css?v=1.0.20">
 </head>
 <body>
 
@@ -125,28 +125,6 @@
                     <button type="button" id="moments-btn" class="chip yt-side-item yt-side-item--secondary" data-nav-view="moments-view" title="Saved Moments">
                         <svg class="yt-side-item__icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"></path><line x1="4" y1="22" x2="4" y2="15"></line></svg>
                         <span class="yt-side-item__label">Moments</span>
-                    </button>
-                </section>
-
-                <hr class="yt-sidebar__divider" aria-hidden="true">
-
-                <section class="filters yt-sidebar__group yt-sidebar__group--eras" aria-label="TMKOC Eras">
-                    <div class="yt-sidebar__heading">Explore Eras</div>
-                    <button type="button" class="chip yt-side-item yt-side-item--secondary" data-category="recent" title="Recent Episodes (EP 3001+)">
-                        <svg class="yt-side-item__icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg>
-                        <span class="yt-side-item__label">Recent (3001+)</span>
-                    </button>
-                    <button type="button" class="chip yt-side-item yt-side-item--secondary" data-category="modern" title="Modern Era (EP 1501–3000)">
-                        <svg class="yt-side-item__icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="7" width="20" height="15" rx="2" ry="2"></rect><polyline points="17 2 12 7 7 2"></polyline></svg>
-                        <span class="yt-side-item__label">Modern (1501–3000)</span>
-                    </button>
-                    <button type="button" class="chip yt-side-item yt-side-item--secondary" data-category="golden" title="Golden Era (EP 501–1500)">
-                        <svg class="yt-side-item__icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>
-                        <span class="yt-side-item__label">Golden (501–1500)</span>
-                    </button>
-                    <button type="button" class="chip yt-side-item yt-side-item--secondary" data-category="classic" title="Classic Era (EP 1–500)">
-                        <svg class="yt-side-item__icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path></svg>
-                        <span class="yt-side-item__label">Classic (1–500)</span>
                     </button>
                 </section>
 
@@ -496,7 +474,7 @@
     </section>
 
     <!-- Leaderboard View (Leaderboard Only, Hidden by default) -->
-    <section id="fan-dashboard-view" class="container" style="display: none; margin-top: 2rem; padding-bottom: 4rem;" aria-label="Global Superfan Leaderboard">
+    <section id="fan-dashboard-view" class="container" style="display: none; margin-top: 1.5rem; padding-bottom: 4rem;" aria-label="Global Superfan Leaderboard">
         <div class="fan-dashboard fan-dashboard--leaderboard">
             <div class="leaderboard-section dash-animate">
                 <div class="leaderboard-header">
@@ -511,7 +489,7 @@
     </section>
 
     <!-- Dedicated Fan Profile Page (Hidden by default) -->
-    <section id="profile-view" class="container" style="display: none; margin-top: 2rem; padding-bottom: 4rem;" aria-label="Fan Profile">
+    <section id="profile-view" class="container" style="display: none; margin-top: 1.5rem; padding-bottom: 4rem;" aria-label="Fan Profile">
         <div class="profile-page">
             <!-- Instagram-Style Profile Hero -->
             <div class="profile-hero ig-profile-hero dash-animate">
@@ -641,7 +619,7 @@
     </section>
 
     <!-- Dedicated Playlists View (YouTube /feed/playlists style) -->
-    <section id="playlists-view" class="container" style="display: none; margin-top: 2rem; padding-bottom: 4rem;" aria-label="Playlists">
+    <section id="playlists-view" class="container" style="display: none; margin-top: 1.5rem; padding-bottom: 4rem;" aria-label="Playlists">
         <div class="history-page">
             <div id="playlists-subbar" class="history-toolbar dash-animate">
                 <div class="history-toolbar__head yt-page-head">
@@ -660,7 +638,7 @@
     </section>
 
     <!-- Dedicated Watch Later / Saved Episodes View -->
-    <section id="saved-view" class="container" style="display: none; margin-top: 2rem; padding-bottom: 4rem;" aria-label="Watch Later">
+    <section id="saved-view" class="container" style="display: none; margin-top: 1.5rem; padding-bottom: 4rem;" aria-label="Watch Later">
         <div class="history-page">
             <div id="saved-toolbar" class="history-toolbar dash-animate">
                 <div class="history-toolbar__head">
@@ -685,7 +663,7 @@
     </section>
 
     <!-- Dedicated Liked Episodes View -->
-    <section id="liked-view" class="container" style="display: none; margin-top: 2rem; padding-bottom: 4rem;" aria-label="Liked Episodes">
+    <section id="liked-view" class="container" style="display: none; margin-top: 1.5rem; padding-bottom: 4rem;" aria-label="Liked Episodes">
         <div class="history-page">
             <div id="liked-toolbar" class="history-toolbar dash-animate">
                 <div class="history-toolbar__head">
@@ -710,7 +688,7 @@
     </section>
 
     <!-- Dedicated Saved Moments View -->
-    <section id="moments-view" class="container" style="display: none; margin-top: 2rem; padding-bottom: 4rem;" aria-label="Saved Moments">
+    <section id="moments-view" class="container" style="display: none; margin-top: 1.5rem; padding-bottom: 4rem;" aria-label="Saved Moments">
         <div class="history-page">
             <div id="moments-toolbar" class="history-toolbar dash-animate">
                 <div class="history-toolbar__head">
@@ -731,7 +709,7 @@
     </section>
 
     <!-- Watch History View (Hidden by default) -->
-    <section id="history-view" class="container" style="display: none; margin-top: 2rem; padding-bottom: 4rem;" aria-label="Watch History">
+    <section id="history-view" class="container" style="display: none; margin-top: 1.5rem; padding-bottom: 4rem;" aria-label="Watch History">
         <div class="history-page">
             <div class="history-toolbar dash-animate">
                 <div class="history-toolbar__head">
@@ -1064,6 +1042,6 @@
     </div>
 
     <!-- Scripts -->
-    <script type="module" src="js/app.js?v=70"></script>
+    <script type="module" src="js/app.js?v=71"></script>
 </body>
 </html>
