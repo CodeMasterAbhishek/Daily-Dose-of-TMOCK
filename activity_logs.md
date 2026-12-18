@@ -1,3 +1,24 @@
+## 🔄 Sync Report: 18 Dec 2026 (11:55 UTC)
+
+### 📊 Insights & Summary
+- **New Episodes Added:** 0 (Latest remains Ep 4896)
+- **Links Upgraded:** 6 (Replaced promos or dead links with full episodes)
+
+### 📈 Upgrades (6)
+<details>
+<summary>Click to view all upgraded episodes</summary>
+
+- **Ep 4873**: 16m ➡️ 21m
+- **Ep 4869**: 21m ➡️ 22m
+- **Ep 4863**: 18m ➡️ 21m
+- **Ep 4854**: 20m ➡️ 21m
+- **Ep 4802**: 20m ➡️ 21m
+- **Ep 4798**: 20m ➡️ 21m
+
+</details>
+
+---
+
 ## 🔄 Sync Report: 18 Dec 2026 (02:59 UTC)
 
 ### 📊 Insights & Summary
