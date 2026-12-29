@@ -1,7 +1,7 @@
 /**
  * Client-side persistence, watch progress tracking, geo/availability cache, and master catalog state.
  */
-import { fetchKnownDeadLinks } from './supabase.js?v=68';
+import { fetchKnownDeadLinks } from './supabase.js?v=73';
 import { formatTimestampShort, parseDurationSeconds } from './utils.js?v=68';
 
 export const STORAGE_COUNTRY = 'tmkoc_user_country';
@@ -1158,7 +1158,7 @@ function isVideoRegionallyAllowedForCountry(videoId, countryCode) {
 }
 
 function applyCloudDeadLinks(deadVideoIds) {
-    if (!Array.isArray(deadVideoIds) || deadVideoIds.length === 0) return;
+    if (!Array.isArray(deadVideoIds) || deadVideoIds.length === 0) return false;
     try {
         const cache = getCheckerCache();
         const now = Date.now();
@@ -1178,7 +1178,10 @@ function applyCloudDeadLinks(deadVideoIds) {
             memoryCheckerCache = cache;
             localStorage.setItem('tmkoc_checker_cache', JSON.stringify(cache));
         }
-    } catch (e) {}
+        return changed;
+    } catch (e) {
+        return false;
+    }
 }
 
 async function fetchGeoEndpoint(url, timeoutMs = 1800, requireCountry = true) {
@@ -1269,11 +1272,29 @@ export async function initializeIpCache() {
         regionChanged = changedRegion || Boolean(resolvedCountry && resolvedCountry !== prevCountry);
     })();
 
-    const deadLinksPromise = fetchKnownDeadLinks().catch(() => []);
-    const [, deadVideoIds] = await Promise.all([geoFetchPromise, deadLinksPromise]);
+    const deadLinksPromise = fetchKnownDeadLinks()
+        .then(async (deadVideoIds) => {
+            await geoFetchPromise;
+            pendingCloudDeadVideoIds = Array.isArray(deadVideoIds) ? deadVideoIds : [];
+            const applied = applyCloudDeadLinks(pendingCloudDeadVideoIds);
+            if (applied) {
+                try {
+                    window.dispatchEvent(new CustomEvent('tmkoc:region-updated', {
+                        detail: {
+                            country: getUserCountryCode(),
+                            prevCountry
+                        }
+                    }));
+                } catch (e) {}
+            }
+        })
+        .catch(() => []);
 
-    pendingCloudDeadVideoIds = Array.isArray(deadVideoIds) ? deadVideoIds : [];
-    applyCloudDeadLinks(pendingCloudDeadVideoIds);
+    await geoFetchPromise;
+
+    if (pendingCloudDeadVideoIds.length > 0) {
+        applyCloudDeadLinks(pendingCloudDeadVideoIds);
+    }
 
     if (regionChanged) {
         try {
@@ -1285,4 +1306,6 @@ export async function initializeIpCache() {
             }));
         } catch (e) {}
     }
+
+    void deadLinksPromise;
 }

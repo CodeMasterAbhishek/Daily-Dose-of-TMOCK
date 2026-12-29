@@ -10,7 +10,7 @@ import {
     getEffectiveDurationInfo,
     getWatchHistory,
     removeWatchHistoryItem
-} from './storage.js?v=68';
+} from './storage.js?v=73';
 import {
     attachImageFallbackHandler,
     escapeHTML,

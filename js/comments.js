@@ -7,14 +7,14 @@ import {
     fetchEpisodeComments,
     postEpisodeComment,
     toggleCommentVote
-} from './supabase.js?v=68';
+} from './supabase.js?v=73';
 import {
     getSelectedAvatarId,
     normalizeAvatarId,
     renderAvatarBadgeHTML,
     renderAvatarPickerHTML
 } from './avatars.js?v=68';
-import { getCurrentCommentHandle } from './storage.js?v=68';
+import { getCurrentCommentHandle } from './storage.js?v=73';
 import {
     escapeHTML,
     formatCompactCount,

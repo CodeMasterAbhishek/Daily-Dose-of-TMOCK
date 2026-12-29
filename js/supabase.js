@@ -21,7 +21,257 @@ let redditCommentsRpcUnsupported = false;
 let avatarColumnMissing = false;
 let avatarRpcParamUnsupported = false;
 let handleCheckRpcMissing = false;
+let privateBrowsingProbePromise = null;
+let cachedPrivateBrowsing = null;
+let trustedUserGestureSeen = false;
+let gestureListenersBound = false;
 const reactionSummaryCache = new Map();
+
+const BOT_UA_PATTERN = /HeadlessChrome|PhantomJS|SlimerJS|Nightmare|Lighthouse|PTST|Googlebot|Bingbot|Baiduspider|YandexBot|DuckDuckBot|Slurp|Sogou|Exabot|Applebot|Bytespider|GPTBot|ClaudeBot|CCBot|PerplexityBot|SemrushBot|AhrefsBot|MJ12bot|DotBot|facebookexternalhit|facebot|Twitterbot|Slackbot|Discordbot|TelegramBot|WhatsApp|ia_archiver|curl\/|wget\/|python-requests/i;
+
+function ensureTrustedGestureTracking() {
+    if (gestureListenersBound || typeof window === 'undefined' || typeof window.addEventListener !== 'function') {
+        return;
+    }
+    gestureListenersBound = true;
+    const markTrusted = (ev) => {
+        if (ev && ev.isTrusted) {
+            trustedUserGestureSeen = true;
+            if (typeof window.removeEventListener === 'function') {
+                ['pointerdown', 'keydown', 'touchstart', 'wheel'].forEach((type) => {
+                    window.removeEventListener(type, markTrusted, true);
+                });
+            }
+        }
+    };
+    ['pointerdown', 'keydown', 'touchstart', 'wheel'].forEach((type) => {
+        window.addEventListener(type, markTrusted, { capture: true, passive: true });
+    });
+}
+
+ensureTrustedGestureTracking();
+
+export function hasTrustedUserGesture() {
+    return trustedUserGestureSeen;
+}
+
+/**
+ * IP-free client-side detection for headless browsers, WebDriver automation, and JS crawlers.
+ */
+export function isAutomatedClient() {
+    if (typeof window === 'undefined' || typeof navigator === 'undefined') {
+        return false;
+    }
+    if (navigator.webdriver === true) {
+        return true;
+    }
+    const ua = navigator.userAgent || '';
+    if (BOT_UA_PATTERN.test(ua)) {
+        return true;
+    }
+    if (
+        window.callPhantom
+        || window._phantom
+        || window.__nightmare
+        || window.Cypress
+        || window.__playwright__binding__
+        || window.__pwInitScripts
+        || window.domAutomation
+        || window.domAutomationController
+    ) {
+        return true;
+    }
+    if (typeof document !== 'undefined') {
+        if (
+            document.__webdriver_script_fn
+            || document.__driver_evaluate
+            || document.__webdriver_evaluate
+            || document.__selenium_evaluate
+            || document.__fxdriver_evaluate
+        ) {
+            return true;
+        }
+        try {
+            if (Object.keys(document).some((k) => /^\$?(?:cdc|wdc)_/.test(k))) {
+                return true;
+            }
+        } catch (e) {}
+    }
+    return false;
+}
+
+function testLocalStorageWritable() {
+    try {
+        const probeKey = '__tmkoc_storage_probe__';
+        localStorage.setItem(probeKey, '1');
+        localStorage.removeItem(probeKey);
+        return true;
+    } catch (e) {
+        return false;
+    }
+}
+
+function probeSafariBlobIndexedDb() {
+    return new Promise((resolve) => {
+        if (typeof indexedDB === 'undefined') {
+            resolve(false);
+            return;
+        }
+        const dbName = `__tmkoc_pb_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+        let settled = false;
+        const finish = (val) => {
+            if (settled) return;
+            settled = true;
+            try { indexedDB.deleteDatabase(dbName); } catch (e) {}
+            resolve(Boolean(val));
+        };
+        try {
+            const req = indexedDB.open(dbName, 1);
+            req.onupgradeneeded = () => {
+                try {
+                    const db = req.result;
+                    const store = db.createObjectStore('t');
+                    store.put(new Blob(), 'k');
+                } catch (err) {
+                    const msg = String(err && err.message ? err.message : err || '');
+                    finish(/not yet supported|DataCloneError|UnknownError/i.test(msg));
+                }
+            };
+            req.onsuccess = () => {
+                try { req.result.close(); } catch (e) {}
+                finish(false);
+            };
+            req.onerror = () => finish(true);
+            setTimeout(() => finish(false), 350);
+        } catch (e) {
+            finish(true);
+        }
+    });
+}
+
+function probeFirefoxIndexedDb() {
+    return new Promise((resolve) => {
+        if (typeof indexedDB === 'undefined') {
+            resolve(false);
+            return;
+        }
+        const dbName = `__tmkoc_ff_pb_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+        let settled = false;
+        const finish = (val) => {
+            if (settled) return;
+            settled = true;
+            try { indexedDB.deleteDatabase(dbName); } catch (e) {}
+            resolve(Boolean(val));
+        };
+        try {
+            const req = indexedDB.open(dbName);
+            req.onsuccess = () => {
+                try { req.result.close(); } catch (e) {}
+                finish(false);
+            };
+            req.onerror = () => finish(true);
+            setTimeout(() => finish(false), 350);
+        } catch (e) {
+            finish(true);
+        }
+    });
+}
+
+async function runPrivateBrowsingHeuristics() {
+    if (typeof window === 'undefined' || typeof navigator === 'undefined') {
+        return false;
+    }
+
+    if (!testLocalStorageWritable()) {
+        return true;
+    }
+
+    let engineErrLen = 0;
+    try {
+        (-1).toFixed(-1);
+    } catch (e) {
+        engineErrLen = e && typeof e.message === 'string' ? e.message.length : 0;
+    }
+
+    const ua = navigator.userAgent || '';
+    const vendor = navigator.vendor || '';
+    const isWebKit = vendor.includes('Apple') || engineErrLen === 43 || engineErrLen === 44;
+    const isFirefox = !isWebKit && (engineErrLen === 25 || /Firefox\//i.test(ua));
+    const isChromium = !isWebKit && !isFirefox && (
+        'webkitRequestFileSystem' in window
+        || 'webkitTemporaryStorage' in navigator
+        || engineErrLen === 51
+    );
+
+    if (isWebKit || isFirefox) {
+        if (window.isSecureContext && navigator.storage && typeof navigator.storage.getDirectory === 'function') {
+            try {
+                await navigator.storage.getDirectory();
+                return false;
+            } catch (e) {
+                return true;
+            }
+        }
+        return isWebKit ? probeSafariBlobIndexedDb() : probeFirefoxIndexedDb();
+    }
+
+    if (isChromium) {
+        const heapLimit = (typeof performance !== 'undefined' && performance.memory && Number(performance.memory.jsHeapSizeLimit)) || 1073741824;
+        if (navigator.webkitTemporaryStorage && typeof navigator.webkitTemporaryStorage.queryUsageAndQuota === 'function') {
+            const quotaBlocked = await new Promise((resolve) => {
+                let done = false;
+                const finish = (val) => {
+                    if (!done) {
+                        done = true;
+                        resolve(Boolean(val));
+                    }
+                };
+                try {
+                    navigator.webkitTemporaryStorage.queryUsageAndQuota(
+                        (_usage, quota) => {
+                            const q = Number(quota) || 0;
+                            finish(q > 0 && q < heapLimit);
+                        },
+                        () => finish(false)
+                    );
+                } catch (e) {
+                    finish(false);
+                }
+                setTimeout(() => finish(false), 350);
+            });
+            if (quotaBlocked) return true;
+        }
+        if (navigator.storage && typeof navigator.storage.estimate === 'function') {
+            try {
+                const est = await navigator.storage.estimate();
+                const q = Number(est && est.quota) || 0;
+                if (q > 0 && q < heapLimit) return true;
+            } catch (e) {}
+        }
+    }
+
+    return false;
+}
+
+/**
+ * Best-effort async detection for Incognito / Private Browsing sessions.
+ * Cached once per page load and fails open (false) after a short timeout.
+ */
+export function isPrivateBrowsingSession() {
+    if (cachedPrivateBrowsing !== null) {
+        return Promise.resolve(cachedPrivateBrowsing);
+    }
+    if (!privateBrowsingProbePromise) {
+        privateBrowsingProbePromise = Promise.race([
+            runPrivateBrowsingHeuristics().catch(() => false),
+            new Promise((resolve) => setTimeout(() => resolve(false), 600))
+        ]).then((result) => {
+            cachedPrivateBrowsing = Boolean(result);
+            return cachedPrivateBrowsing;
+        });
+    }
+    return privateBrowsingProbePromise;
+}
 
 function escapeLikePattern(str) {
     return String(str || '').replace(/[\\%_]/g, '\\$&');
@@ -117,6 +367,14 @@ function getCleanBaseUrl() {
     return SUPABASE_CONFIG.url.replace(/\/rest\/v1\/?$/, '').replace(/\/+$/, '');
 }
 
+export function getExistingUserId() {
+    try {
+        return (localStorage.getItem(STORAGE_USER_ID) || '').trim() || null;
+    } catch (e) {
+        return null;
+    }
+}
+
 export function getOrCreateUserId() {
     try {
         let userId = localStorage.getItem(STORAGE_USER_ID);
@@ -166,7 +424,7 @@ export async function isHandleTaken(handle, currentUserId, _myWatchedCount = 0) 
     }
 
     const cleanBaseUrl = getCleanBaseUrl();
-    const myId = currentUserId || getOrCreateUserId();
+    const myId = currentUserId || getExistingUserId() || '';
 
     try {
         if (!handleCheckRpcMissing) {
@@ -229,6 +487,8 @@ export async function isHandleTaken(handle, currentUserId, _myWatchedCount = 0) 
  */
 export async function syncUserToCloud({ handle, watchedCount, watchHours, fanTier, avatarId }) {
     if (!isSupabaseConfigured()) return { success: false, reason: 'unconfigured' };
+    if (isAutomatedClient()) return { success: false, reason: 'bot_skipped' };
+    if (await isPrivateBrowsingSession()) return { success: false, reason: 'incognito_skipped' };
 
     const userId = getOrCreateUserId();
     const clientToken = getOrCreateUserToken();
@@ -424,7 +684,7 @@ export async function fetchGlobalLeaderboard(limit = 50) {
         }
 
         const data = await response.json();
-        const myUserId = getOrCreateUserId();
+        const myUserId = getExistingUserId();
 
         const fans = (data || []).map((row, index) => ({
             rank: (index + 1).toString(),
@@ -433,7 +693,7 @@ export async function fetchGlobalLeaderboard(limit = 50) {
             hours: Number(row.watch_hours) || 0,
             level: row.fan_tier,
             avatarId: normalizeAvatarId(row.avatar_id || 'default'),
-            isUser: row.user_id === myUserId
+            isUser: Boolean(myUserId && row.user_id === myUserId)
         }));
         
         return { fans, totalCount };
@@ -446,7 +706,7 @@ export async function fetchGlobalLeaderboard(limit = 50) {
 export async function fetchUserGlobalRank(watchedCount, watchHours) {
     if (!isSupabaseConfigured()) return null;
     const cleanBaseUrl = getCleanBaseUrl();
-    const myUserId = getOrCreateUserId();
+    const myUserId = getExistingUserId();
     try {
         // Prefer exact displayed position when the user is within Top 50 so Certificate & Leaderboard always agree
         const topData = await fetchGlobalLeaderboard(50);
@@ -472,29 +732,31 @@ export async function fetchUserGlobalRank(watchedCount, watchHours) {
         let effectiveHours = Math.max(0, Number(watchHours) || 0);
 
         // Read caller's stored row (matching DB ROUND(..., 4) precision) so rounding never shifts rank
-        try {
-            const selfRes = await fetch(
-                `${cleanBaseUrl}/rest/v1/leaderboard?select=watched_count,watch_hours&user_id=eq.${encodeURIComponent(myUserId)}&limit=1`,
-                {
-                    method: 'GET',
-                    headers: {
-                        'apikey': SUPABASE_CONFIG.anonKey,
-                        'Authorization': `Bearer ${SUPABASE_CONFIG.anonKey}`,
-                        'Accept': 'application/json'
+        if (myUserId) {
+            try {
+                const selfRes = await fetch(
+                    `${cleanBaseUrl}/rest/v1/leaderboard?select=watched_count,watch_hours&user_id=eq.${encodeURIComponent(myUserId)}&limit=1`,
+                    {
+                        method: 'GET',
+                        headers: {
+                            'apikey': SUPABASE_CONFIG.anonKey,
+                            'Authorization': `Bearer ${SUPABASE_CONFIG.anonKey}`,
+                            'Accept': 'application/json'
+                        }
+                    }
+                );
+                if (selfRes.ok) {
+                    const selfRows = await selfRes.json();
+                    if (Array.isArray(selfRows) && selfRows[0]) {
+                        effectiveCount = Math.max(effectiveCount, Number(selfRows[0].watched_count) || 0);
+                        effectiveHours = Math.max(effectiveHours, Number(selfRows[0].watch_hours) || 0);
                     }
                 }
-            );
-            if (selfRes.ok) {
-                const selfRows = await selfRes.json();
-                if (Array.isArray(selfRows) && selfRows[0]) {
-                    effectiveCount = Math.max(effectiveCount, Number(selfRows[0].watched_count) || 0);
-                    effectiveHours = Math.max(effectiveHours, Number(selfRows[0].watch_hours) || 0);
-                }
-            }
-        } catch (e) {}
+            } catch (e) {}
+        }
 
         const hoursParam = effectiveHours.toFixed(4);
-        const excludeSelf = `&user_id=neq.${encodeURIComponent(myUserId)}`;
+        const excludeSelf = myUserId ? `&user_id=neq.${encodeURIComponent(myUserId)}` : '';
         const res1 = await fetch(`${cleanBaseUrl}/rest/v1/leaderboard?select=user_id&watched_count=gt.${effectiveCount}${excludeSelf}`, { headers });
         const res2 = await fetch(`${cleanBaseUrl}/rest/v1/leaderboard?select=user_id&watched_count=eq.${effectiveCount}&watch_hours=gt.${hoursParam}${excludeSelf}`, { headers });
         const getCount = (r) => {
@@ -999,7 +1261,7 @@ export async function postEpisodeComment(episodeId, handle, content, avatarId = 
  */
 export async function saveUserAvatarToCloud(avatarId) {
     const cleanAvatar = normalizeAvatarId(avatarId);
-    if (!isSupabaseConfigured()) {
+    if (!isSupabaseConfigured() || isAutomatedClient() || await isPrivateBrowsingSession()) {
         return { success: true, avatar_id: cleanAvatar, synced: false };
     }
 

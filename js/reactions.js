@@ -6,8 +6,8 @@ import {
     getCachedEpisodeReactionSummary,
     setCachedEpisodeReactionSummary,
     setEpisodeReaction
-} from './supabase.js?v=68';
-import { notifyLibraryUpdated } from './storage.js?v=68';
+} from './supabase.js?v=73';
+import { notifyLibraryUpdated } from './storage.js?v=73';
 import { formatCompactCount } from './utils.js?v=68';
 
 const reactionRequestSeq = {};

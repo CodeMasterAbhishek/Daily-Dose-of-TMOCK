@@ -1,7 +1,7 @@
 /**
  * Watch view player, YouTube IFrame API lifecycle, background geo-probe pool, watch-time tracker, and recommendations.
  */
-import { reportDeadLinkToCloud } from './supabase.js?v=68';
+import { reportDeadLinkToCloud } from './supabase.js?v=73';
 import {
     clearCommentError,
     collapseCommentComposer,
@@ -11,11 +11,11 @@ import {
     updateCommentInsertTimestampLabel,
     updateCommentSubmitButtonState,
     updateComposerIdentity
-} from './comments.js?v=68';
-import { registerFeedHooks, refreshAllSavedButtons, updateCardElementStatus } from './feed.js?v=68';
-import { openSaveToPlaylistModal } from './playlists-ui.js?v=68';
-import { registerProfileWatchChecker, selectAndPersistAvatar, syncCurrentUserStats, updateFanDashboard } from './profile.js?v=68';
-import { initReactions, loadEpisodeReactions } from './reactions.js?v=68';
+} from './comments.js?v=73';
+import { registerFeedHooks, refreshAllSavedButtons, updateCardElementStatus } from './feed.js?v=73';
+import { openSaveToPlaylistModal } from './playlists-ui.js?v=73';
+import { registerProfileWatchChecker, selectAndPersistAvatar, syncCurrentUserStats, updateFanDashboard } from './profile.js?v=73';
+import { initReactions, loadEpisodeReactions } from './reactions.js?v=73';
 import { initShare, resetShareModalState, updateShareTimestampLabel } from './share.js?v=68';
 import {
     CLIP_DURATION_THRESHOLD_SECS,
@@ -51,7 +51,7 @@ import {
     STORAGE_LAST_OPENED,
     STORAGE_TIMESTAMPS,
     toggleSaveEpisode
-} from './storage.js?v=68';
+} from './storage.js?v=73';
 import {
     attachImageFallbackHandler,
     escapeHTML,
@@ -1224,12 +1224,15 @@ function showPlayerLoading(mode, article, expectedSessionId = playbackSessionId,
             if (textEl && loaderEl.classList.contains('is-initial')) {
                 textEl.textContent = 'Connecting to video stream...';
             }
-        }, 3200);
+        }, 2200);
 
         loaderAutoHideTimer = setTimeout(() => {
             loaderAutoHideTimer = null;
             hidePlayerLoading(expectedSessionId);
-        }, 15000);
+            if (playbackSessionId === expectedSessionId) {
+                isMainPlayerLoading = false;
+            }
+        }, 6000);
     } else {
         loaderEl.classList.remove('is-initial', 'has-thumb');
         loaderEl.classList.add('is-buffering', 'is-active');
@@ -1241,7 +1244,10 @@ function showPlayerLoading(mode, article, expectedSessionId = playbackSessionId,
         loaderAutoHideTimer = setTimeout(() => {
             loaderAutoHideTimer = null;
             hidePlayerLoading(expectedSessionId);
-        }, 12000);
+            if (playbackSessionId === expectedSessionId) {
+                isMainPlayerLoading = false;
+            }
+        }, 5000);
     }
 }
 
@@ -1262,7 +1268,7 @@ function handleMainPlayerBuffering(article) {
     );
 }
 
-function scheduleUnstartedLoaderCheck(playerToken, expectedSessionId, delayMs = 650) {
+function scheduleUnstartedLoaderCheck(playerToken, expectedSessionId, delayMs = 650, attempt = 0) {
     if (loaderUnstartedGraceTimer) {
         clearTimeout(loaderUnstartedGraceTimer);
         loaderUnstartedGraceTimer = null;
@@ -1274,7 +1280,8 @@ function scheduleUnstartedLoaderCheck(playerToken, expectedSessionId, delayMs = 
         }
         try {
             const state = typeof ytPlayer?.getPlayerState === 'function' ? ytPlayer.getPlayerState() : -1;
-            if (state === window.YT?.PlayerState?.BUFFERING) {
+            if (state === window.YT?.PlayerState?.BUFFERING && attempt < 4) {
+                scheduleUnstartedLoaderCheck(playerToken, expectedSessionId, 450, attempt + 1);
                 return;
             }
             if (state === window.YT?.PlayerState?.PLAYING) {
@@ -1449,6 +1456,8 @@ function renderDirectIframeFallback(viewport, chosenCandidate, resumeSeconds, ar
                             if (st !== window.YT?.PlayerState?.BUFFERING) {
                                 isMainPlayerLoading = false;
                                 hidePlayerLoading(activeSessionId);
+                            } else {
+                                scheduleUnstartedLoaderCheck(ytPlayerInstanceToken, activeSessionId, 500, 0);
                             }
                         } catch (e) {
                             isMainPlayerLoading = false;
@@ -1521,8 +1530,9 @@ function createMainPlayerEvents(playerToken) {
                     hidePlayerLoading(playbackSessionId);
                 } else if (state === window.YT.PlayerState.BUFFERING) {
                     handleMainPlayerBuffering(currentModalArticle);
+                    scheduleUnstartedLoaderCheck(playerToken, playbackSessionId, 750, 0);
                 } else {
-                    scheduleUnstartedLoaderCheck(playerToken, playbackSessionId);
+                    scheduleUnstartedLoaderCheck(playerToken, playbackSessionId, 500, 0);
                 }
             } catch (e) {}
             updateMediaSession(currentModalArticle);
@@ -2191,6 +2201,8 @@ function bindWatchViewControls() {
 export function openCleanPlayer(article, options = {}) {
     clearAutoplayCountdown();
     stopActiveWatchTracker();
+    initialProbeUnlockTime = Math.max(initialProbeUnlockTime, Date.now() + 5000);
+    stopAllProbeWorkers();
     playbackSessionId += 1;
     const activeSessionId = playbackSessionId;
 
@@ -2382,7 +2394,7 @@ export function openCleanPlayer(article, options = {}) {
         if (playbackSessionId === activeSessionId) {
             isMainPlayerLoading = false;
         }
-    }, 8000);
+    }, 5500);
 
     if (jsapiWatchdogTimer) {
         clearTimeout(jsapiWatchdogTimer);
@@ -2393,7 +2405,6 @@ export function openCleanPlayer(article, options = {}) {
         adjPrecheckTimer = null;
     }
 
-    stopAllProbeWorkers();
     setModalWarningBanner(getWarningBannerForCandidate(chosenCandidate, article));
 
     if (watchView && watchView.style.display === 'none') {
@@ -2466,7 +2477,7 @@ export function openCleanPlayer(article, options = {}) {
                 if (!existingIframe) {
                     renderDirectIframeFallback(stageEl, chosenCandidate, resumeSeconds, article, activeSessionId);
                 }
-            }, 2500);
+            }, 1800);
 
             const playerToken = ytPlayerInstanceToken;
             ytPlayer = new window.YT.Player('clean-iframe-container', {

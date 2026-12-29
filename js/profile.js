@@ -4,13 +4,17 @@
 import {
     fetchGlobalLeaderboard,
     fetchUserGlobalRank,
+    getExistingUserId,
     getOrCreateUserId,
+    hasTrustedUserGesture,
+    isAutomatedClient,
     isHandleTaken,
+    isPrivateBrowsingSession,
     isSupabaseConfigured,
     saveUserAvatarToCloud,
     setEpisodeReaction,
     syncUserToCloud
-} from './supabase.js?v=68';
+} from './supabase.js?v=73';
 import {
     getAvatarInfo,
     getSelectedAvatarId,
@@ -20,12 +24,12 @@ import {
     setSelectedAvatarId
 } from './avatars.js?v=68';
 import { downloadFanCardPNG, generateFanCardCanvas } from './fan-card.js?v=68';
-import { refreshOwnCommentAvatars, updateComposerIdentity } from './comments.js?v=68';
+import { refreshOwnCommentAvatars, updateComposerIdentity } from './comments.js?v=73';
 import {
     openDeletePlaylistModal,
     openPlaylistFormModal,
     openSaveToPlaylistModal
-} from './playlists-ui.js?v=68';
+} from './playlists-ui.js?v=73';
 import { parseSearchQuery, scoreEpisodeSearch } from './search.js?v=68';
 import {
     deleteMoment,
@@ -53,7 +57,7 @@ import {
     STORAGE_HANDLE,
     toggleEpisodeInPlaylist,
     toggleSaveEpisode
-} from './storage.js?v=68';
+} from './storage.js?v=73';
 import {
     attachImageFallbackHandler,
     escapeHTML,
@@ -75,20 +79,37 @@ export function registerProfileHooks(hooks = {}) {
     profileHooks = { ...profileHooks, ...hooks };
 }
 
+const MIN_FIRST_SYNC_WATCH_SECS = 120;
+
 export async function syncCurrentUserStats() {
     try {
+        if (isAutomatedClient()) {
+            return { success: false, reason: 'bot_skipped' };
+        }
+        if (await isPrivateBrowsingSession()) {
+            return { success: false, reason: 'incognito_skipped' };
+        }
+
         const completed = getCompletedWatchedList();
         const count = completed.length;
         const totalSecs = getExactWatchSeconds();
         const hours = totalSecs / 3600;
-        const savedHandle = localStorage.getItem(STORAGE_HANDLE);
+        const savedHandle = (localStorage.getItem(STORAGE_HANDLE) || '').trim();
+        const hasCustomName = hasUserSelectedCustomName();
+        const hasExistingIdentity = Boolean(getExistingUserId() || savedHandle);
 
-        if (count === 0 && totalSecs === 0 && !savedHandle) {
+        if (!hasCustomName && !hasExistingIdentity) {
+            const hasRealEngagement = count >= 1 || totalSecs >= MIN_FIRST_SYNC_WATCH_SECS;
+            const hasHumanProof = hasTrustedUserGesture() || count >= 1 || totalSecs >= 180;
+            if (!hasRealEngagement || !hasHumanProof) {
+                return { success: false, reason: 'insufficient_activity' };
+            }
+        } else if (count === 0 && totalSecs === 0 && !hasCustomName) {
             return { success: false, reason: 'no_activity' };
         }
 
         let handle = savedHandle;
-        if (!handle || !handle.trim()) {
+        if (!handle) {
             let nextUserNumber = 1;
             try {
                 const lbData = await fetchGlobalLeaderboard(1);
@@ -100,8 +121,6 @@ export async function syncCurrentUserStats() {
             }
             handle = `Gokuldham resident ${nextUserNumber}`;
             localStorage.setItem(STORAGE_HANDLE, handle);
-        } else {
-            handle = handle.trim();
         }
 
         const level = getFanLevel(count);
@@ -318,8 +337,10 @@ async function renderLeaderboardList(userHandle, userCount, userHours, userLevel
             } else if (!userVisibleInitially && (userCount > 0 || userHours > 0)) {
                 let userRank = '-';
                 try {
-                    const fetchedRank = await fetchUserGlobalRank(userCount, userHours);
-                    if (fetchedRank) userRank = fetchedRank.toLocaleString();
+                    if (!isAutomatedClient() && !(await isPrivateBrowsingSession())) {
+                        const fetchedRank = await fetchUserGlobalRank(userCount, userHours);
+                        if (fetchedRank) userRank = fetchedRank.toLocaleString();
+                    }
                 } catch (e) {}
 
                 rowsHtml += `
@@ -399,7 +420,7 @@ async function collectCurrentFanCardStats() {
     const uniqueStarted = Object.keys(getTimestamps()).length;
 
     let rank = null;
-    if (watchedCount > 0 || totalSecs > 0) {
+    if ((watchedCount > 0 || totalSecs > 0) && !isAutomatedClient() && !(await isPrivateBrowsingSession())) {
         try {
             rank = await Promise.race([
                 fetchUserGlobalRank(watchedCount, decimalHours),
@@ -1559,22 +1580,12 @@ export async function updateFanDashboard() {
     const totalWatchSecs = getExactWatchSeconds();
     const level = getFanLevel(watchedCount);
 
-    let savedHandle = localStorage.getItem(STORAGE_HANDLE);
-    if (!savedHandle) {
-        let nextUserNumber = 1;
-        try {
-            const lbData = await fetchGlobalLeaderboard(1);
-            if (lbData && lbData.totalCount !== undefined) {
-                nextUserNumber = lbData.totalCount + 1;
-            }
-        } catch (e) {}
-        savedHandle = `Gokuldham resident ${nextUserNumber}`;
-        localStorage.setItem(STORAGE_HANDLE, savedHandle);
-    }
+    const storedHandle = (localStorage.getItem(STORAGE_HANDLE) || '').trim();
+    const displayHandle = storedHandle || 'Gokuldham Resident';
 
     const handleInput = document.getElementById('user-handle-input');
     if (handleInput && (!handleInput.value || document.activeElement !== handleInput)) {
-        handleInput.value = savedHandle;
+        handleInput.value = storedHandle;
     }
 
     bindSidebarAvatarPicker();
@@ -1583,7 +1594,7 @@ export async function updateFanDashboard() {
 
     const streakStats = getStreakData();
     updateInstagramProfileUI({
-        savedHandle,
+        savedHandle: displayHandle,
         watchedCount,
         shortsCount,
         totalWatchSecs,
@@ -1592,13 +1603,13 @@ export async function updateFanDashboard() {
     });
     refreshProfileLibraryUI();
 
-    if (savedHandle && !savedHandle.startsWith('Gokuldham resident') && savedHandle !== '@TMKOCSuperfan') {
-        isHandleTaken(savedHandle, getOrCreateUserId(), watchedCount).then((taken) => {
+    if (storedHandle && !storedHandle.startsWith('Gokuldham resident') && storedHandle !== '@TMKOCSuperfan') {
+        isHandleTaken(storedHandle, getOrCreateUserId(), watchedCount).then((taken) => {
             const feedback = document.getElementById('handle-feedback');
             if (feedback) {
                 if (taken) {
                     feedback.className = 'handle-feedback handle-feedback--error';
-                    feedback.innerHTML = `⚠️ <span><strong>"${escapeHTML(savedHandle)}"</strong> is already claimed by another fan on the Leaderboard. Please choose a unique name!</span>`;
+                    feedback.innerHTML = `⚠️ <span><strong>"${escapeHTML(storedHandle)}"</strong> is already claimed by another fan on the Leaderboard. Please choose a unique name!</span>`;
                     feedback.style.display = 'flex';
                 } else if (feedback.classList.contains('handle-feedback--error')) {
                     feedback.style.display = 'none';
@@ -1617,9 +1628,9 @@ export async function updateFanDashboard() {
     const heroLevelEl = document.getElementById('profile-hero-level');
     const heroSummaryEl = document.getElementById('profile-hero-summary');
     if (heroAvatarSlot) {
-        heroAvatarSlot.innerHTML = renderAvatarBadgeHTML(getSelectedAvatarId(), savedHandle, 'lg', 'profile-hero__avatar');
+        heroAvatarSlot.innerHTML = renderAvatarBadgeHTML(getSelectedAvatarId(), displayHandle, 'lg', 'profile-hero__avatar');
     }
-    if (heroNameEl) heroNameEl.textContent = savedHandle;
+    if (heroNameEl) heroNameEl.textContent = displayHandle;
     if (heroLevelEl) heroLevelEl.textContent = level.title;
     if (heroSummaryEl) {
         const epLabel = watchedCount === 1 ? 'Full Episode' : 'Full Episodes';
@@ -1669,7 +1680,7 @@ export async function updateFanDashboard() {
     }
 
     await syncCurrentUserStats();
-    await renderLeaderboardList(savedHandle, watchedCount, decimalHours, level.title);
+    await renderLeaderboardList(displayHandle, watchedCount, decimalHours, level.title);
 }
 
 window.toggleFullScreen = function() {
@@ -1795,8 +1806,11 @@ export function hasUserSelectedCustomName() {
     return false;
 }
 
-export function initNamePromptModal() {
-    if (hasUserSelectedCustomName()) return;
+export async function initNamePromptModal() {
+    if (hasUserSelectedCustomName() || isAutomatedClient()) return;
+    const startedAt = Date.now();
+    if (await isPrivateBrowsingSession()) return;
+    if (hasUserSelectedCustomName() || isAutomatedClient()) return;
 
     const modal = document.getElementById('name-prompt-modal');
     if (!modal) return;
@@ -1954,10 +1968,11 @@ export function initNamePromptModal() {
         if (e.target === modal) closeModal();
     });
 
+    const remainingDelay = Math.max(0, 600 - (Date.now() - startedAt));
     setTimeout(() => {
         if (isWatchViewOpenFn()) return;
         openModal();
-    }, 600);
+    }, remainingDelay);
 }
 
 window.copyShareCardText = function() {

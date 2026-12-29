@@ -1,13 +1,13 @@
 import { didLastEpisodesFetchFail, fetchNewsData, fetchStorylines } from './api.js?v=68';
-import { refreshAllRenderedCards, renderArticles, renderStorylinesGrid } from './feed.js?v=68';
-import { initHistoryView, renderWatchHistoryView } from './history.js?v=68';
-import { initPlayer, playEpisodeByParam } from './player.js?v=70';
+import { refreshAllRenderedCards, renderArticles, renderStorylinesGrid } from './feed.js?v=73';
+import { initHistoryView, renderWatchHistoryView } from './history.js?v=73';
+import { initPlayer, playEpisodeByParam } from './player.js?v=73';
 import {
     initNamePromptModal,
     registerProfileHooks,
     renderStandaloneLibraryView,
     updateFanDashboard
-} from './profile.js?v=68';
+} from './profile.js?v=73';
 import {
     attachStorylineSearchContext,
     parseSearchQuery,
@@ -28,7 +28,7 @@ import {
     registerMasterArticles,
     registerMasterStorylines,
     toggleSaveEpisode
-} from './storage.js?v=68';
+} from './storage.js?v=73';
 import {
     attachImageFallbackHandler,
     EPISODE_FALLBACK_THUMB,
@@ -200,12 +200,16 @@ async function loadCatalogData() {
     registerMasterArticles(allArticles);
 
     const needsStorylinesNow = currentCategory === 'storylines' || Boolean(deepArc);
-    const waitList = [
-        Promise.race([
-            ipCachePromise,
-            new Promise((resolve) => setTimeout(resolve, 900))
-        ]).catch(() => {})
-    ];
+    const hasCachedCountry = Boolean(getUserCountryCode());
+    const waitList = [];
+    if (!hasCachedCountry) {
+        waitList.push(
+            Promise.race([
+                ipCachePromise,
+                new Promise((resolve) => setTimeout(resolve, 400))
+            ]).catch(() => {})
+        );
+    }
     if (needsStorylinesNow) {
         const storylinesData = await storylinesPromise;
         allStorylines = storylinesData;
