@@ -13523,5 +13523,20 @@
     "sources": [
       "SonyLIV Ground-Truth"
     ]
+  },
+  {
+    "id": "arc_4908_jethalal_morning_twist",
+    "sortOrder": 685,
+    "title": "Jethalal Morning Twist",
+    "tagline": "Episode Guide Arc (Ep 4908 - 4908)",
+    "startEp": 4908,
+    "endEp": 4908,
+    "totalEpisodes": 1,
+    "category": "Modern",
+    "coverEp": 4908,
+    "description": "Episodes 4908 to 4908 of Taarak Mehta Ka Ooltah Chashmah.",
+    "sources": [
+      "SonyLIV Ground-Truth"
+    ]
   }
 ]
